@@ -73,9 +73,9 @@ Rules:
 - multi_select ANSWER_KEY must list one or more exact options separated by |
 - boolean ANSWER_KEY must be true or false
 - numeric ANSWER_KEY must be value=<number>;tolerance=<number>
-- short_text, long_text, and code ANSWER_KEY must be keywords separated by |
+- short_text, long_text, and code may omit ANSWER_KEY when a rubric or model answer is present. If provided, use keywords separated by |
 - OPTIONS is required only for single_choice and multi_select
-- RUBRIC is required for short_text, long_text, and code
+- Include a rubric or model answer for short_text, long_text, and code
 - keep topic fidelity`
 
 type GenerateExamContractRequest struct {
@@ -333,7 +333,7 @@ func GenerateExamHandler(w http.ResponseWriter, r *http.Request) {
 		requestID, req.SessionID, artifact.ExamID, model, time.Since(start).Milliseconds(), validation)
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
-			writeExamContractError(w, http.StatusBadGateway, "INTERNAL_ERROR", "failed to produce valid exam")
+			writeExamContractError(w, http.StatusBadGateway, "INTERNAL_ERROR", "The provider returned questions that could not be graded. Try generating them again.")
 			return
 		}
 		writeExamContractError(w, http.StatusBadGateway, "INTERNAL_ERROR", "failed to generate exam")
@@ -1123,10 +1123,15 @@ func missingRequiredGradingKey(k gradingKey) bool {
 	if strings.TrimSpace(k.Type) == "" || k.Points <= 0 {
 		return true
 	}
-	if k.AnswerKey == nil {
-		return true
+	switch k.Type {
+	case "short_text", "long_text", "code":
+		// Model-graded answers can use the rubric or ideal answer directly.
+		return len(toStringSlice(k.AnswerKey)) == 0 &&
+			len(normalizeExamOptions(k.Rubric)) == 0 &&
+			strings.TrimSpace(k.ModelAnswer) == ""
+	default:
+		return k.AnswerKey == nil
 	}
-	return false
 }
 
 func sanitizeSecretMap(in map[string]interface{}) map[string]interface{} {

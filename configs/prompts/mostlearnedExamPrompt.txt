@@ -23,13 +23,13 @@ Answer key rules:
 - multi_select: one or more exact option texts separated by |
 - boolean: true or false
 - numeric: value=<number>;tolerance=<number>
-- short_text, long_text, code: keywords or required concepts separated by |
+- short_text, long_text, code: supply a rubric or model answer. If you include ANSWER_KEY, list keywords or required concepts separated by |.
 
 Additional rules:
 - Output exactly the requested number of QUESTION_START/QUESTION_END blocks.
 - No markdown, no explanations, no prose outside the template.
 - OPTIONS is required only for single_choice and multi_select.
-- RUBRIC is required for short_text, long_text, and code.
+- Include a rubric or model answer for short_text, long_text, and code.
 - Keep the questions aligned to the requested topic and level.
 - Treat `topic` as the primary short label.
 - When `courseTitle`, `unitTitle`, and `unitObjective` are provided, use them to align question scope, terminology, and learning goals.

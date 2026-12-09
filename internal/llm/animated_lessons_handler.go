@@ -57,6 +57,7 @@ type slideValidationPolicy struct {
 }
 
 var knowledgeNodeIDPattern = regexp.MustCompile(`^[a-z0-9_\-]{2,64}$`)
+var invalidKnowledgeNodeIDCharacters = regexp.MustCompile(`[^a-z0-9_\-]+`)
 
 const defaultAnimatedSystemPrompt = `You generate educational animated lessons.
 Return only JSON matching the required schema.
@@ -395,30 +396,33 @@ func GenerateAnimatedKnowledgeGraphHandler(w http.ResponseWriter, r *http.Reques
 
 	cachePayload, _ := json.Marshal(req)
 	cacheKey := learnerCacheKey(r.Context(), animatedKnowledgeGraphEndpoint+":"+string(cachePayload))
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-		var cachedResp AnimatedLessonResponse
-		if err := json.Unmarshal(cached, &cachedResp); err == nil {
-			writeAnimatedJSON(w, http.StatusOK, cachedResp)
-			return
+	writeHit := func() bool {
+		cached, found, _ := cache.Get().CheckByPayload(cacheKey)
+		var response AnimatedLessonResponse
+		if !found || json.Unmarshal(cached, &response) != nil {
+			return false
 		}
+		w.Header().Set("X-Lesson-Cache", "HIT")
+		writeAnimatedJSON(w, http.StatusOK, response)
+		return true
 	}
-
-	var releaseQueue func()
+	if writeHit() {
+		return
+	}
 	for {
 		leader, release := beginQueuedRequest(r.Context(), cacheKey)
 		if leader {
-			releaseQueue = release
-			break
-		}
-		if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-			var cachedResp AnimatedLessonResponse
-			if err := json.Unmarshal(cached, &cachedResp); err == nil {
-				writeAnimatedJSON(w, http.StatusOK, cachedResp)
+			defer release()
+			if writeHit() {
 				return
 			}
+			break
+		}
+		if r.Context().Err() != nil || writeHit() {
+			return
 		}
 	}
-	defer releaseQueue()
+	w.Header().Set("X-Lesson-Cache", "MISS")
 	start := time.Now()
 	resp, modelName, validationStatus, err := generateAnimatedKnowledgeGraph(r.Context(), req)
 	latency := time.Since(start).Milliseconds()
@@ -480,30 +484,33 @@ func GenerateAnimatedTreeSlideHandler(w http.ResponseWriter, r *http.Request) {
 
 	cachePayload, _ := json.Marshal(req)
 	cacheKey := learnerCacheKey(r.Context(), animatedTreeSlideEndpoint+":"+string(cachePayload))
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-		var cachedResp AnimatedTreeSlideResponse
-		if err := json.Unmarshal(cached, &cachedResp); err == nil {
-			writeAnimatedJSON(w, http.StatusOK, cachedResp)
-			return
+	writeHit := func() bool {
+		cached, found, _ := cache.Get().CheckByPayload(cacheKey)
+		var response AnimatedTreeSlideResponse
+		if !found || json.Unmarshal(cached, &response) != nil {
+			return false
 		}
+		w.Header().Set("X-Lesson-Cache", "HIT")
+		writeAnimatedJSON(w, http.StatusOK, response)
+		return true
 	}
-
-	var releaseQueue func()
+	if writeHit() {
+		return
+	}
 	for {
 		leader, release := beginQueuedRequest(r.Context(), cacheKey)
 		if leader {
-			releaseQueue = release
-			break
-		}
-		if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-			var cachedResp AnimatedTreeSlideResponse
-			if err := json.Unmarshal(cached, &cachedResp); err == nil {
-				writeAnimatedJSON(w, http.StatusOK, cachedResp)
+			defer release()
+			if writeHit() {
 				return
 			}
+			break
+		}
+		if r.Context().Err() != nil || writeHit() {
+			return
 		}
 	}
-	defer releaseQueue()
+	w.Header().Set("X-Lesson-Cache", "MISS")
 	start := time.Now()
 	resp, modelName, validationStatus, err := generateAnimatedTreeSlide(r.Context(), req)
 	latency := time.Since(start).Milliseconds()
@@ -600,35 +607,34 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 	policy := resolveSlideValidationPolicy(req, requireSceneEndpoint)
 
 	cachePayload, _ := json.Marshal(req)
-	cacheKey := endpoint + ":" + string(cachePayload)
-	if endpoint == animatedNodeContentEndpoint {
-		cacheKey = endpoint + ":" + strings.TrimSpace(req.LessonID) + ":" + strings.TrimSpace(req.CurrentTopic.ID)
-	}
-	cacheKey = learnerCacheKey(r.Context(), cacheKey)
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-		var cachedResp AnimatedSlideContentResponse
-		if err := json.Unmarshal(cached, &cachedResp); err == nil {
-			writeAnimatedJSON(w, http.StatusOK, cachedResp)
-			return
+	cacheKey := learnerCacheKey(r.Context(), endpoint+":"+string(cachePayload))
+	writeHit := func() bool {
+		cached, found, _ := cache.Get().CheckByPayload(cacheKey)
+		var response AnimatedSlideContentResponse
+		if !found || json.Unmarshal(cached, &response) != nil {
+			return false
 		}
+		w.Header().Set("X-Lesson-Cache", "HIT")
+		writeAnimatedJSON(w, http.StatusOK, response)
+		return true
 	}
-
-	var releaseQueue func()
+	if writeHit() {
+		return
+	}
 	for {
 		leader, release := beginQueuedRequest(r.Context(), cacheKey)
 		if leader {
-			releaseQueue = release
-			break
-		}
-		if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-			var cachedResp AnimatedSlideContentResponse
-			if err := json.Unmarshal(cached, &cachedResp); err == nil {
-				writeAnimatedJSON(w, http.StatusOK, cachedResp)
+			defer release()
+			if writeHit() {
 				return
 			}
+			break
+		}
+		if r.Context().Err() != nil || writeHit() {
+			return
 		}
 	}
-	defer releaseQueue()
+	w.Header().Set("X-Lesson-Cache", "MISS")
 	start := time.Now()
 	resp, modelName, validationStatus, err := generateAnimatedSlideContent(r.Context(), req, endpoint, policy)
 	latency := time.Since(start).Milliseconds()
@@ -688,17 +694,11 @@ func generateAnimatedKnowledgeGraph(ctx context.Context, req AnimatedLessonReque
 	if forceModel {
 		payload["model"] = cfg.ModelId
 	}
-	rawOutput, err := queuedConfiguredCall(ctx, animatedKnowledgeGraphEndpoint, payload)
-	if err != nil {
-		return AnimatedLessonResponse{}, modelForLogs, "failed", err
-	}
-
-	resp, errs, parseErr := parseAndValidateAnimatedLLMOutput(rawOutput, req.Animation.IncludePrerequisiteEdges)
-	if parseErr == nil && len(errs) == 0 {
-		return resp, modelForLogs, "pass", nil
-	}
-	log.Printf("[GenerateAnimatedKnowledgeGraph] validation failed parse_error=%v errors=%v", parseErr, errs)
-	return AnimatedLessonResponse{}, modelForLogs, "failed", fmt.Errorf("LLM_INVALID_OUTPUT")
+	response, validation, err := validatedAnimatedCall(ctx, animatedKnowledgeGraphEndpoint, payload, func(raw string) (AnimatedLessonResponse, []string, error, bool) {
+		resp, errs, err := parseAndValidateAnimatedLLMOutput(raw, req.Animation.IncludePrerequisiteEdges)
+		return resp, errs, err, false
+	})
+	return response, modelForLogs, validation, err
 }
 
 func generateAnimatedTreeSlide(ctx context.Context, req AnimatedLessonRequest) (AnimatedTreeSlideResponse, string, string, error) {
@@ -735,20 +735,8 @@ func generateAnimatedTreeSlide(ctx context.Context, req AnimatedLessonRequest) (
 	if forceModel {
 		payload["model"] = cfg.ModelId
 	}
-	rawOutput, err := queuedConfiguredCall(ctx, animatedTreeSlideEndpoint, payload)
-	if err != nil {
-		return AnimatedTreeSlideResponse{}, modelForLogs, "failed", err
-	}
-
-	resp, errs, parseErr, sanitized := parseAndValidateAnimatedTreeSlideOutput(rawOutput)
-	if parseErr == nil && len(errs) == 0 {
-		if sanitized {
-			return resp, modelForLogs, "pass_sanitized", nil
-		}
-		return resp, modelForLogs, "pass", nil
-	}
-	log.Printf("[GenerateAnimatedTreeSlide] validation failed parse_error=%v errors=%v", parseErr, errs)
-	return AnimatedTreeSlideResponse{}, modelForLogs, "failed", fmt.Errorf("LLM_INVALID_OUTPUT")
+	response, validation, err := validatedAnimatedCall(ctx, animatedTreeSlideEndpoint, payload, parseAndValidateAnimatedTreeSlideOutput)
+	return response, modelForLogs, validation, err
 }
 
 func generateAnimatedSlideContent(ctx context.Context, req AnimatedSlideContentRequest, endpoint string, policy slideValidationPolicy) (AnimatedSlideContentResponse, string, string, error) {
@@ -773,7 +761,7 @@ func generateAnimatedSlideContent(ctx context.Context, req AnimatedSlideContentR
 
 	payload := map[string]interface{}{
 		"temperature": 0.2,
-		"max_tokens":  1400,
+		"max_tokens":  2200,
 		"seed":        seed,
 		"response_format": map[string]interface{}{
 			"type": "json_object",
@@ -785,20 +773,46 @@ func generateAnimatedSlideContent(ctx context.Context, req AnimatedSlideContentR
 	if forceModel {
 		payload["model"] = cfg.ModelId
 	}
-	rawOutput, err := queuedConfiguredCall(ctx, endpoint, payload)
+	response, validation, err := validatedAnimatedCall(ctx, endpoint, payload, func(raw string) (AnimatedSlideContentResponse, []string, error, bool) {
+		return parseAndValidateAnimatedSlideOutput(raw, req.CurrentTopic.ID, policy)
+	})
+	return response, modelForLogs, validation, err
+}
+
+func validatedAnimatedCall[T any](ctx context.Context, endpoint string, payload map[string]any, parse func(string) (T, []string, error, bool)) (T, string, error) {
+	var zero T
+	raw, err := queuedConfiguredCall(ctx, endpoint, payload)
 	if err != nil {
-		return AnimatedSlideContentResponse{}, modelForLogs, "failed", err
+		return zero, "failed", err
+	}
+	response, violations, parseErr, sanitized := parse(raw)
+	if parseErr == nil && len(violations) == 0 {
+		if sanitized {
+			return response, "pass_sanitized", nil
+		}
+		return response, "pass", nil
 	}
 
-	resp, errs, parseErr, sanitized := parseAndValidateAnimatedSlideOutput(rawOutput, req.CurrentTopic.ID, policy)
-	if parseErr == nil && len(errs) == 0 {
-		if sanitized {
-			return resp, modelForLogs, "pass_sanitized", nil
-		}
-		return resp, modelForLogs, "pass", nil
+	// Keep the original schema and lesson context. Give the same provider one bounded repair.
+	input := payload["input"].(map[string]string)
+	if tokens, ok := payload["max_tokens"].(int); ok && tokens < 3000 {
+		payload["max_tokens"] = 3000
 	}
-	log.Printf("[GenerateAnimatedSlideContent] validation failed parse_error=%v errors=%v", parseErr, errs)
-	return AnimatedSlideContentResponse{}, modelForLogs, "failed", fmt.Errorf("LLM_INVALID_OUTPUT")
+	payload["input"] = map[string]string{"prompt": input["prompt"] +
+		"\n\nRepair the previous attempt. Return the complete corrected JSON object. Preserve all valid content and identifiers. " +
+		"When a complex diagram is invalid, replace it with one compact sketchPath using at least two labeled nodes and one edge, set demoPlan.kind to SKETCH_PATH, and omit pedagogicalDiagram. " +
+		"Use a top-level scene object when requested, with split for scene.layout.mode, 1–5 supported animation steps and a timeline. Use highlight instead of pulse.\nValidation: " +
+		strings.Join(violations, "; ") + "\nPrevious output:\n" + truncate(raw, 12000, new(bool))}
+	repaired, err := queuedConfiguredCall(ctx, endpoint, payload)
+	if err != nil {
+		return zero, "failed", err
+	}
+	response, violations, parseErr, _ = parse(repaired)
+	if parseErr != nil || len(violations) > 0 {
+		log.Printf("[AnimatedLesson] endpoint=%s repair_failed violations=%d malformed_json=%t", endpoint, len(violations), parseErr != nil)
+		return zero, "failed", fmt.Errorf("LLM_INVALID_OUTPUT")
+	}
+	return response, "pass_after_repair", nil
 }
 
 func loadAnimatedSystemPrompt() string {
@@ -832,6 +846,13 @@ func parseAndValidateAnimatedLLMOutput(raw string, includePrerequisiteEdges bool
 		return AnimatedLessonResponse{}, nil, err
 	}
 
+	for i := range resp.KnowledgeGraph {
+		node := &resp.KnowledgeGraph[i]
+		node.ID = normalizeKnowledgeNodeID(node.ID)
+		for j, prerequisite := range node.Prerequisites {
+			node.Prerequisites[j] = normalizeKnowledgeNodeID(prerequisite)
+		}
+	}
 	errs := validateAnimatedLessonResponse(resp, includePrerequisiteEdges)
 	return resp, errs, nil
 }
@@ -2765,6 +2786,18 @@ func sanitizeScene(v interface{}, sanitized *bool) *SceneSpec {
 	return scene
 }
 
+func normalizeKnowledgeNodeID(value string) string {
+	id := strings.TrimSpace(strings.ToLower(value))
+	if knowledgeNodeIDPattern.MatchString(id) {
+		return id
+	}
+	id = strings.Trim(invalidKnowledgeNodeIDCharacters.ReplaceAllString(id, "_"), "_")
+	if len(id) > 64 {
+		id = id[:64]
+	}
+	return id
+}
+
 func normalizeTreeSlides(out *AnimatedTreeSlideResponse, sanitized *bool) {
 	out.LessonID = truncate(strings.TrimSpace(out.LessonID), 100, sanitized)
 	out.Title = truncate(strings.TrimSpace(out.Title), 200, sanitized)
@@ -2774,7 +2807,11 @@ func normalizeTreeSlides(out *AnimatedTreeSlideResponse, sanitized *bool) {
 }
 
 func normalizeTreeSlideNode(node *TreeSlideNode, sanitized *bool) {
-	node.ID = truncate(strings.TrimSpace(node.ID), 64, sanitized)
+	id := normalizeKnowledgeNodeID(node.ID)
+	if id != node.ID {
+		node.ID = id
+		*sanitized = true
+	}
 	node.Title = truncate(strings.TrimSpace(node.Title), 140, sanitized)
 	node.Type = truncate(strings.TrimSpace(strings.ToLower(node.Type)), 40, sanitized)
 
@@ -3125,7 +3162,7 @@ func normalizeScene(scene *SceneSpec, sanitized *bool) {
 	if scene.Layout != nil {
 		scene.Layout.Mode = strings.TrimSpace(strings.ToLower(scene.Layout.Mode))
 		switch scene.Layout.Mode {
-		case "split_vertical", "split-horizontal", "split_horizontal":
+		case "chalkboard", "default", "split_vertical", "split-horizontal", "split_horizontal":
 			scene.Layout.Mode = "split"
 			*sanitized = true
 		}
@@ -3141,6 +3178,14 @@ func normalizeScene(scene *SceneSpec, sanitized *bool) {
 	for i := range scene.AnimationPlan {
 		scene.AnimationPlan[i].Target = truncate(strings.TrimSpace(scene.AnimationPlan[i].Target), 80, sanitized)
 		scene.AnimationPlan[i].Effect = strings.TrimSpace(strings.ToLower(scene.AnimationPlan[i].Effect))
+		switch scene.AnimationPlan[i].Effect {
+		case "pulse":
+			scene.AnimationPlan[i].Effect = "highlight"
+			*sanitized = true
+		case "fade_in":
+			scene.AnimationPlan[i].Effect = "fade-in"
+			*sanitized = true
+		}
 		if scene.AnimationPlan[i].DurationSec <= 0 {
 			scene.AnimationPlan[i].DurationSec = 0.5
 			*sanitized = true
@@ -3728,6 +3773,7 @@ Hard constraints:
 - If using sketchPath, keep geometry simple and non-overlapping.
 - Do not include keys outside the schema below.
 - Optional scene metadata is allowed only as declarative JSON under scene.
+- Set scene.layout.mode to "split" for a standard lesson. Animation request style such as chalkboard is not a layout mode.
 - scene.animationPlan must contain 1-5 steps.
 - Use effects only from: fade-in, typewriter, draw, progressive_draw, stagger_in, highlight, morph, zoom.
 - Do not emit scripts, event handlers, or draw commands.
@@ -3748,7 +3794,7 @@ Hard constraints:
   - PEDAGOGICAL_DIAGRAM -> provide pedagogicalDiagram
   - NONE -> provide no modality field
 - Physics-rich scenes may use PHYSICS_DIAGRAM for force-directed systems.
-- Prefer pedagogical variants field, coordinate_plane, and flow_diagram for vector fields, trajectories/oscillation graphs, and energy/signal transfer when they fit the concept.
+- For flow_diagram, include payload.flowDiagram.stages (1-12) and links. Give stages IDs, labels, and numeric xk and yk coordinates in [0,1]. Link endpoints must use the stage IDs.
 - Physics parameters may be encoded declaratively in scene.physics.params using:
   - springK
   - damping

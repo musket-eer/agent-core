@@ -25,7 +25,7 @@ func logRequest(endpoint string, handler http.HandlerFunc) http.HandlerFunc {
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Provider-Connection-Version, X-Learning-Operation-ID")
-		w.Header().Set("Access-Control-Expose-Headers", "X-Operation-ID, X-Learning-Receipt")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Operation-ID, X-Learning-Receipt, X-Lesson-Cache")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -79,6 +79,7 @@ func registerHandlers(providers *providerService) http.Handler {
 	// Project Generation endpoint (stateless, aligned with frontend)
 	handle("/generate-project", GenerateProjectHandler)
 	handle("/api/prompts/generate", GenerateProjectPromptHandler)
+	handle(learningPromptEndpoint, GenerateLearningPromptHandler)
 	handle("/api/prompts/generate-project-prompt", GenerateProjectPromptHandler)
 
 	// Generate Tasks endpoint (for milestone task generation)
