@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -105,4 +106,33 @@ func getenvInt(key string, fallback int) int {
 		return fallback
 	}
 	return v
+}
+
+func queuedModelCall(ctx context.Context, endpoint string, messages []Message) (string, error) {
+	providerMessages := make([]map[string]any, 0, len(messages))
+	for _, message := range messages {
+		providerMessages = append(providerMessages, map[string]any{"role": message.Role, "content": message.Content})
+	}
+	return queuedConfiguredCall(ctx, endpoint, map[string]any{"messages": providerMessages})
+}
+
+func queuedConfiguredCall(ctx context.Context, endpoint string, payload map[string]any) (string, error) {
+	learner := requestLearner(ctx)
+	if learner == nil {
+		return "", connectionError("SIGN_IN_REQUIRED", "Sign in again", 401)
+	}
+	if _, ok := teachingContracts[endpoint]; !ok {
+		learner.failure = connectionError("PROVIDER_UNSUPPORTED", "This AI action is unavailable", 422)
+		return "", learner.failure
+	}
+	out, err := getLLMCallQueue().submit(ctx, func() (string, error) {
+		return learner.dispatch(ctx, endpoint, payload)
+	})
+	if err != nil {
+		if !errors.As(err, &learner.failure) {
+			learner.failure = connectionError("PROVIDER_UNAVAILABLE", "Provider request could not complete. Retry", 503)
+		}
+		return "", learner.failure
+	}
+	return out, nil
 }

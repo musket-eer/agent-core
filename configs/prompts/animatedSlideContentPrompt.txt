@@ -11,7 +11,7 @@ Rules:
    - bridgeFromPrevious and bridgeToNext: each <= 90 chars
 3) Use previous and next topic only for smooth transitions.
 4) Keep output frontend-interpretable only.
-5) Text and demonstration are separate child regions; never describe overlay/stacking behavior.
+5) Author the demonstration for one drawing stage. Put supporting notes in explanation, keyPoints, and examples. Keep labels inside the demonstration concise.
 6) Choose one primary demo modality for this topic: imageUrl OR sketchPath OR equations OR pedagogicalDiagram.
 7) If demoPlan is provided, demoPlan.kind must be one of:
    NONE, SKETCH_PATH, EQUATION_REVEAL, IMAGE_DRAW, PHYSICS_GRAPH, PHYSICS_DIAGRAM.

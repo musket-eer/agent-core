@@ -36,7 +36,7 @@ func GenerateTasksHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[GenerateTasksHandler] Generating %d tasks for milestone: %s", safeTaskCount, req.MilestoneTitle)
 
 	// Call LLM with generate tasks prompt
-	response := handleLLMRequest(w, req, "generateTasksPrompt", "/generate-tasks")
+	response := handleLLMRequest(w, r, req, "generateTasksPrompt", "/generate-tasks")
 	if response == nil {
 		return
 	}

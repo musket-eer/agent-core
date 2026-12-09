@@ -30,10 +30,8 @@ func ProjectCreatorHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[ProjectCreatorHandler] Creating project plan for goal: %s", req.Goal)
-
 	// Call LLM with project creator prompt
-	response := handleLLMRequest(w, req, "projectCreatorPrompt", "/projects/create")
+	response := handleLLMRequest(w, r, req, "projectCreatorPrompt", "/projects/create")
 	if response == nil {
 		return
 	}
@@ -85,7 +83,7 @@ func ProjectAssistantHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[ProjectAssistantHandler] Processing assistant request: %s", req.RequestType)
 
 	// Call LLM with project assistant prompt
-	response := handleLLMRequest(w, req, "projectAssistantPrompt", "/projects/assist")
+	response := handleLLMRequest(w, r, req, "projectAssistantPrompt", "/projects/assist")
 	if response == nil {
 		return
 	}
@@ -130,7 +128,7 @@ func MilestoneTranslatorHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[MilestoneTranslatorHandler] Translating %d milestones to tasks", len(req.Milestones))
 
 	// Call LLM with milestone translator prompt
-	response := handleLLMRequest(w, req, "milestoneTranslatorPrompt", "/projects/translate-milestones")
+	response := handleLLMRequest(w, r, req, "milestoneTranslatorPrompt", "/projects/translate-milestones")
 	if response == nil {
 		return
 	}

@@ -1,10 +1,10 @@
 package llm
 
 import (
+	"agent-core/internal/llm/utils"
 	"encoding/json"
 	"log"
 	"net/http"
-	"agent-core/internal/llm/utils"
 )
 
 // LibrarianGenerateResourcesHandler - POST /generate-resources (already exists, keeping for compatibility)
@@ -19,7 +19,7 @@ func ChatVideoHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "librarianVideoChatPrompt", "/chat-video")
+	response := handleLLMRequest(w, r, req, "librarianVideoChatPrompt", "/chat-video")
 	if response != nil {
 		var resp ChatVideoResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -39,7 +39,7 @@ func RecommendVideosHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "librarianRecommendVideosPrompt", "/recommend-videos")
+	response := handleLLMRequest(w, r, req, "librarianRecommendVideosPrompt", "/recommend-videos")
 	if response != nil {
 		var resp RecommendVideosResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -59,7 +59,7 @@ func SummarizeVideoHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "librarianSummarizeVideoPrompt", "/summarize-video")
+	response := handleLLMRequest(w, r, req, "librarianSummarizeVideoPrompt", "/summarize-video")
 	if response != nil {
 		var resp SummarizeVideoResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -81,7 +81,7 @@ func ExtractConceptsHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "librarianExtractConceptsPrompt", "/extract-concepts")
+	response := handleLLMRequest(w, r, req, "librarianExtractConceptsPrompt", "/extract-concepts")
 	if response != nil {
 		var resp ExtractConceptsResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -101,7 +101,7 @@ func GenerateQuizHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "librarianGenerateQuizPrompt", "/generate-quiz")
+	response := handleLLMRequest(w, r, req, "librarianGenerateQuizPrompt", "/generate-quiz")
 	if response != nil {
 		var resp GenerateQuizResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -121,7 +121,7 @@ func FindTopicHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "librarianFindTopicPrompt", "/find-topic")
+	response := handleLLMRequest(w, r, req, "librarianFindTopicPrompt", "/find-topic")
 	if response != nil {
 		var resp FindTopicResponse
 		if err := json.Unmarshal(response, &resp); err != nil {

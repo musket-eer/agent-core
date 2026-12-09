@@ -4,141 +4,83 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
-// UpstashClient wraps the Upstash Redis REST API
-// See: https://docs.upstash.com/redis/restapi/
+// UpstashClient executes Redis commands using the Upstash REST API.
 type UpstashClient struct {
 	RestUrl   string
 	RestToken string
 }
 
-// Global singleton Upstash client
-var Upstash *UpstashClient
+var redisHTTPClient = &http.Client{Timeout: 5 * time.Second}
 
-// NewUpstashClient creates a new UpstashClient from parameters
-func NewUpstashClient(restUrl, restToken string) *UpstashClient {
-	return &UpstashClient{
-		RestUrl:   restUrl,
-		RestToken: restToken,
-	}
+func NewUpstashClient(restURL, restToken string) *UpstashClient {
+	return &UpstashClient{RestUrl: strings.TrimRight(restURL, "/"), RestToken: restToken}
 }
 
-// Store sets a key to a JSON value
-func (u *UpstashClient) Store(key string, value []byte) error {
-	url := fmt.Sprintf("%s/set/%s", u.RestUrl, key)
-	req, err := http.NewRequest("POST", url, bytes.NewReader(value))
+func (u *UpstashClient) command(result any, args ...string) error {
+	if u == nil || u.RestUrl == "" || u.RestToken == "" {
+		return fmt.Errorf("upstash is not configured")
+	}
+	body, err := json.Marshal(args)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", u.RestToken))
+	req, err := http.NewRequest(http.MethodPost, u.RestUrl, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+u.RestToken)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := redisHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("upstash store failed: %s", string(body))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("upstash %s returned HTTP %d", args[0], resp.StatusCode)
 	}
-	return nil
-}
-
-// Expire sets key TTL in seconds.
-func (u *UpstashClient) Expire(key string, seconds int) error {
-	url := fmt.Sprintf("%s/expire/%s/%d", u.RestUrl, key, seconds)
-	req, err := http.NewRequest("POST", url, nil)
-	if err != nil {
+	var envelope struct {
+		Result json.RawMessage `json:"result"`
+		Error  string          `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", u.RestToken))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
+	if envelope.Error != "" {
+		return fmt.Errorf("upstash %s: %s", args[0], envelope.Error)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("upstash expire failed: %s", string(body))
-	}
-	return nil
+	return json.Unmarshal(envelope.Result, result)
 }
 
-// StoreWithTTL stores key then applies ttl.
+func (u *UpstashClient) Store(key string, value []byte) error {
+	return u.StoreWithTTL(key, value, 0)
+}
+
 func (u *UpstashClient) StoreWithTTL(key string, value []byte, seconds int) error {
-	if err := u.Store(key, value); err != nil {
-		return err
+	args := []string{"SET", key, string(value)}
+	if seconds > 0 {
+		args = append(args, "EX", strconv.Itoa(seconds))
 	}
-	if seconds <= 0 {
-		return nil
-	}
-	return u.Expire(key, seconds)
+	var result string
+	return u.command(&result, args...)
 }
 
-// Retrieve gets a value by key (as raw JSON string)
+// Retrieve returns nil for a missing key and a non-nil slice for an empty value.
 func (u *UpstashClient) Retrieve(key string) ([]byte, error) {
-	url := fmt.Sprintf("%s/get/%s", u.RestUrl, key)
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
+	var result *string
+	if err := u.command(&result, "GET", key); err != nil || result == nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", u.RestToken))
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("upstash retrieve failed: %s", string(body))
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var respObj struct {
-		Result string `json:"result"`
-	}
-	if err := json.Unmarshal(body, &respObj); err != nil {
-		return nil, err
-	}
-
-	return []byte(respObj.Result), nil
+	return []byte(*result), nil
 }
 
-// Check returns true if key exists in Upstash
-func (u *UpstashClient) Check(key string) (bool, error) {
-	url := fmt.Sprintf("%s/exists/%s", u.RestUrl, key)
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", u.RestToken))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return false, fmt.Errorf("upstash check failed: %s", string(body))
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return false, err
-	}
-	var respObj struct {
-		Result int `json:"result"`
-	}
-	if err := json.Unmarshal(body, &respObj); err != nil {
-		return false, err
-	}
-	return respObj.Result == 1, nil
+// Eval runs one atomic operation over the specified Redis keys.
+func (u *UpstashClient) Eval(script string, keys, args []string, result any) error {
+	command := append([]string{"EVAL", script, strconv.Itoa(len(keys))}, keys...)
+	return u.command(result, append(command, args...)...)
 }

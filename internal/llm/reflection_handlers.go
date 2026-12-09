@@ -23,7 +23,7 @@ func ReflectionGeneratePromptsHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "reflectionPromptsPrompt", "/reflection/generate-prompts")
+	response := handleLLMRequest(w, r, req, "reflectionPromptsPrompt", "/reflection/generate-prompts")
 	if response != nil {
 		var resp ReflectionGeneratePromptsResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -51,7 +51,7 @@ func GenerateTaskReflectionHandler(w http.ResponseWriter, r *http.Request) {
 
 	cachePayload, _ := json.Marshal(req)
 	cacheKey := "/reflection/generate-task-reflection:" + string(cachePayload)
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
+	if cached, found, _ := cache.Get().CheckByPayload(learnerCacheKey(r.Context(), cacheKey)); found {
 		var cachedResp TaskReflectionResponse
 		if err := json.Unmarshal(cached, &cachedResp); err == nil {
 			w.Header().Set("Content-Type", "application/json")
@@ -60,7 +60,7 @@ func GenerateTaskReflectionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := generateTaskReflectionCanonical(context.Background(), req)
+	resp, err := generateTaskReflectionCanonical(r.Context(), req)
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
 			writeTaskReflectionError(w, http.StatusBadGateway, "LLM_INVALID_OUTPUT", "invalid reflection output")
@@ -71,7 +71,7 @@ func GenerateTaskReflectionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if b, err := json.Marshal(resp); err == nil {
-		_ = cache.Get().CacheByPayload(cacheKey, b)
+		_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), cacheKey), b)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -83,15 +83,6 @@ func generateTaskReflectionCanonical(ctx context.Context, req TaskReflectionRequ
 		cfg, _ = configs.GetDeepseekConfig("/chat")
 	}
 
-	clientName := cfg.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		return TaskReflectionResponse{}, err
-	}
-
 	systemPrompt, err := prompt.GetPrompt("taskReflectionPrompt")
 	if err != nil {
 		return TaskReflectionResponse{}, err
@@ -100,7 +91,7 @@ func generateTaskReflectionCanonical(ctx context.Context, req TaskReflectionRequ
 	reqJSON, _ := json.Marshal(req)
 	basePrompt := systemPrompt + "\n" + string(reqJSON)
 
-	raw, err := callLLMWithTimeout(ctx, client, "/reflection/generate-task-reflection", map[string]interface{}{
+	raw, err := queuedConfiguredCall(ctx, "/reflection/generate-task-reflection", map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  1400,
@@ -119,7 +110,7 @@ func generateTaskReflectionCanonical(ctx context.Context, req TaskReflectionRequ
 	}
 
 	repairPrompt := buildTaskReflectionRepairPrompt(basePrompt, raw, violations, parseErr)
-	repairedRaw, repairErr := callLLMWithTimeout(ctx, client, "/reflection/generate-task-reflection", map[string]interface{}{
+	repairedRaw, repairErr := queuedConfiguredCall(ctx, "/reflection/generate-task-reflection", map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  1400,
@@ -427,17 +418,32 @@ func AnalyzeTaskHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// For now, return a simple stub analysis; can be upgraded to LLM-backed later.
-	resp := AnalyzeTaskResponse{
-		Insights:       []string{},
-		Strengths:      []string{},
-		AreasForGrowth: []string{},
-		Suggestions:    []string{},
-		DepthScore:     7,
+	if len(req.UserResponses) == 0 {
+		utils.WriteJSONError(w, "Task reflection answers are required", http.StatusBadRequest)
+		return
 	}
-	finalBytes, _ := json.Marshal(resp)
+	input, err := json.Marshal(req)
+	if err != nil {
+		utils.WriteJSONError(w, "Invalid task reflection", http.StatusBadRequest)
+		return
+	}
+	raw, err := queuedModelCall(r.Context(), "/reflection/analyze-task", []Message{
+		{Role: "system", Content: `Analyze the learner's task reflection. Return a JSON object with string arrays insights, strengths, areasForGrowth and suggestions, plus an integer depthScore from 1 to 10. Rate the depth of the reflection itself using its specific examples and reasoning. Use empty arrays where there is insufficient evidence.`},
+		{Role: "user", Content: string(input)},
+	})
+	if err != nil {
+		utils.WriteJSONError(w, "Could not analyze the task reflection", http.StatusBadGateway)
+		return
+	}
+	var response AnalyzeTaskResponse
+	if json.Unmarshal([]byte(utils.CleanJSONResponse(raw)), &response) != nil ||
+		response.Insights == nil || response.Strengths == nil || response.AreasForGrowth == nil ||
+		response.Suggestions == nil || response.DepthScore < 1 || response.DepthScore > 10 {
+		utils.WriteJSONError(w, "Invalid task reflection analysis", http.StatusBadGateway)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(finalBytes)
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 // ReflectionAnalyzeHandler - POST /reflection/analyze
@@ -449,7 +455,7 @@ func ReflectionAnalyzeHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "reflectionAnalyzePrompt", "/reflection/analyze")
+	response := handleLLMRequest(w, r, req, "reflectionAnalyzePrompt", "/reflection/analyze")
 	if response != nil {
 		var resp ReflectionAnalyzeResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -472,7 +478,7 @@ func ReflectionLearningInsightsHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "reflectionInsightsPrompt", "/reflection/learning-insights")
+	response := handleLLMRequest(w, r, req, "reflectionInsightsPrompt", "/reflection/learning-insights")
 	if response != nil {
 		var resp ReflectionLearningInsightsResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -495,7 +501,7 @@ func ReflectionPeriodSummaryHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "reflectionSummaryPrompt", "/reflection/period-summary")
+	response := handleLLMRequest(w, r, req, "reflectionSummaryPrompt", "/reflection/period-summary")
 	if response != nil {
 		var resp ReflectionPeriodSummaryResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -515,7 +521,7 @@ func ReflectionChatHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "reflectionChatPrompt", "/reflection/chat")
+	response := handleLLMRequest(w, r, req, "reflectionChatPrompt", "/reflection/chat")
 	if response != nil {
 		var resp ReflectionChatResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -537,7 +543,7 @@ func ReflectionSuggestExercisesHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "reflectionExercisesPrompt", "/reflection/suggest-exercises")
+	response := handleLLMRequest(w, r, req, "reflectionExercisesPrompt", "/reflection/suggest-exercises")
 	if response != nil {
 		var resp ReflectionSuggestExercisesResponse
 		if err := json.Unmarshal(response, &resp); err != nil {

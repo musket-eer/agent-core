@@ -63,7 +63,7 @@ func GenerateCourseGraphHandler(w http.ResponseWriter, r *http.Request) {
 
 	cachePayload, _ := json.Marshal(req)
 	cacheKey := generateCourseGraphEndpoint + ":" + string(cachePayload)
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
+	if cached, found, _ := cache.Get().CheckByPayload(learnerCacheKey(r.Context(), cacheKey)); found {
 		var cachedResp GenerateCourseGraphResponse
 		if err := json.Unmarshal(cached, &cachedResp); err == nil {
 			writeCourseGraphJSON(w, 200, cachedResp)
@@ -72,10 +72,10 @@ func GenerateCourseGraphHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
-	resp, model, status, stats, err := generateCourseGraph(context.Background(), req)
+	resp, model, status, stats, err := generateCourseGraph(r.Context(), req)
 	latency := time.Since(start).Milliseconds()
-	log.Printf("[GenerateCourseGraph] request_id=%s topic=%q model=%s latency_ms=%d objective_coverage=%.2f drift=%.2f validation=%s repair=%t",
-		requestID, req.CourseRequest.Topic, model, latency, stats.ObjectiveCoverageScore, stats.OffDomainDriftScore, status, stats.RepairInvoked)
+	log.Printf("[GenerateCourseGraph] request_id=%s model=%s latency_ms=%d objective_coverage=%.2f drift=%.2f validation=%s repair=%t",
+		requestID, model, latency, stats.ObjectiveCoverageScore, stats.OffDomainDriftScore, status, stats.RepairInvoked)
 
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
@@ -86,7 +86,7 @@ func GenerateCourseGraphHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b, err := json.Marshal(resp); err == nil {
-		_ = cache.Get().CacheByPayload(cacheKey, b)
+		_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), cacheKey), b)
 	}
 	writeCourseGraphJSON(w, 200, resp)
 }
@@ -116,7 +116,7 @@ func GenerateLessonIndexPlanHandler(w http.ResponseWriter, r *http.Request) {
 
 	cachePayload, _ := json.Marshal(req)
 	cacheKey := generateLessonIndexPlanEndpoint + ":" + string(cachePayload)
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
+	if cached, found, _ := cache.Get().CheckByPayload(learnerCacheKey(r.Context(), cacheKey)); found {
 		var cachedResp GenerateLessonIndexPlanResponse
 		if err := json.Unmarshal(cached, &cachedResp); err == nil {
 			writeCourseGraphJSON(w, 200, cachedResp)
@@ -125,10 +125,10 @@ func GenerateLessonIndexPlanHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
-	resp, model, status, repair, err := generateLessonIndexPlan(context.Background(), req)
+	resp, model, status, repair, err := generateLessonIndexPlan(r.Context(), req)
 	latency := time.Since(start).Milliseconds()
-	log.Printf("[GenerateLessonIndexPlan] request_id=%s topic=%q model=%s latency_ms=%d validation=%s repair=%t",
-		requestID, req.Lesson.Title, model, latency, status, repair)
+	log.Printf("[GenerateLessonIndexPlan] request_id=%s model=%s latency_ms=%d validation=%s repair=%t",
+		requestID, model, latency, status, repair)
 
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
@@ -139,7 +139,7 @@ func GenerateLessonIndexPlanHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b, err := json.Marshal(resp); err == nil {
-		_ = cache.Get().CacheByPayload(cacheKey, b)
+		_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), cacheKey), b)
 	}
 	writeCourseGraphJSON(w, 200, resp)
 }
@@ -149,16 +149,12 @@ func generateCourseGraph(ctx context.Context, req GenerateCourseGraphRequest) (G
 	if !ok {
 		cfg, _ = configs.GetDeepseekConfig("/generate-course")
 	}
-	client, err := getLLMClientByConfig(cfg)
-	if err != nil {
-		return GenerateCourseGraphResponse{}, cfg.ModelId, "failed", graphValidationStats{}, err
-	}
 
 	systemPrompt := loadPromptOrDefault("courseGraphPrompt", defaultCourseGraphPrompt)
 	userPrompt := buildCourseGraphUserPrompt(req)
 	seed := stableSeed(req)
 
-	raw, err := callLLMWithTimeout(ctx, client, generateCourseGraphEndpoint, map[string]interface{}{
+	raw, err := queuedConfiguredCall(ctx, generateCourseGraphEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  2800,
@@ -179,7 +175,7 @@ func generateCourseGraph(ctx context.Context, req GenerateCourseGraphRequest) (G
 
 	stats.RepairInvoked = true
 	repairPrompt := buildRepairPrompt(userPrompt, raw, errs, parseErr)
-	repairedRaw, repairErr := callLLMWithTimeout(ctx, client, generateCourseGraphEndpoint, map[string]interface{}{
+	repairedRaw, repairErr := queuedConfiguredCall(ctx, generateCourseGraphEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  2800,
@@ -207,16 +203,12 @@ func generateLessonIndexPlan(ctx context.Context, req GenerateLessonIndexPlanReq
 	if !ok {
 		cfg, _ = configs.GetDeepseekConfig("/generate-lesson")
 	}
-	client, err := getLLMClientByConfig(cfg)
-	if err != nil {
-		return GenerateLessonIndexPlanResponse{}, cfg.ModelId, "failed", false, err
-	}
 
 	systemPrompt := loadPromptOrDefault("lessonIndexPlanPrompt", defaultLessonIndexPrompt)
 	userPrompt := buildLessonIndexUserPrompt(req)
 	seed := stableSeed(req)
 
-	raw, err := callLLMWithTimeout(ctx, client, generateLessonIndexPlanEndpoint, map[string]interface{}{
+	raw, err := queuedConfiguredCall(ctx, generateLessonIndexPlanEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  2400,
@@ -236,7 +228,7 @@ func generateLessonIndexPlan(ctx context.Context, req GenerateLessonIndexPlanReq
 	}
 
 	repairPrompt := buildRepairPrompt(userPrompt, raw, errs, parseErr)
-	repairedRaw, repairErr := callLLMWithTimeout(ctx, client, generateLessonIndexPlanEndpoint, map[string]interface{}{
+	repairedRaw, repairErr := queuedConfiguredCall(ctx, generateLessonIndexPlanEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  2400,
@@ -611,14 +603,6 @@ func firstToken(s string) string {
 		return ""
 	}
 	return tokens[0]
-}
-
-func getLLMClientByConfig(cfg configs.DeepseekConfig) (LLMClient, error) {
-	clientName := cfg.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-	return GetLLMClient(clientName)
 }
 
 func loadPromptOrDefault(key string, fallback string) string {

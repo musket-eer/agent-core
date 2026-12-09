@@ -1,13 +1,13 @@
 package llm
 
 import (
+	"agent-core/internal/cache"
+	"agent-core/internal/llm/configs"
+	"agent-core/internal/llm/utils"
+	"agent-core/internal/prompt"
 	"encoding/json"
 	"log"
 	"net/http"
-	"agent-core/internal/llm/configs"
-	"agent-core/internal/prompt"
-	"agent-core/internal/llm/utils"
-	"agent-core/internal/cache"
 
 	"github.com/google/uuid"
 )
@@ -15,34 +15,34 @@ import (
 // Add another data called lesson planner instructions. To add more control to number of lessons
 type LessonRequest struct {
 	// course parameters
-	CourseTitle       string   `json:"courseTitle"`
-	CourseDescription string   `json:"courseDescription"`
-	CourseDifficultyLevel        string    `json:"difficulty"`
+	CourseTitle           string `json:"courseTitle"`
+	CourseDescription     string `json:"courseDescription"`
+	CourseDifficultyLevel string `json:"difficulty"`
 
 	// lesson parameters
-	LessonTitle       string   `json:"lessonTitle"`
-	LessonObjective   string   `json:"lessonObjective"`
-	LessonAssessment string    `json:"lessonAssessment"`
+	LessonTitle      string `json:"lessonTitle"`
+	LessonObjective  string `json:"lessonObjective"`
+	LessonAssessment string `json:"lessonAssessment"`
 
 	// profile parameters
-	EducationLevel    string   `json:"educationLevel"`
-	Interests         []string `json:"interests"`
-	CareerGoals       string   `json:"careerGoals"`
+	EducationLevel string   `json:"educationLevel"`
+	Interests      []string `json:"interests"`
+	CareerGoals    string   `json:"careerGoals"`
 }
 
 // LessonMetadata is now defined in types_agents.go
 
 type LessonActivity struct {
-	ID       string    `json:"id"`
-	Leader   string    `json:"leader"`
-	Title    string    `json:"title"`
-	Objective string   `json:"objective"`
-	Messages []Message `json:"messages"`
+	ID        string    `json:"id"`
+	Leader    string    `json:"leader"`
+	Title     string    `json:"title"`
+	Objective string    `json:"objective"`
+	Messages  []Message `json:"messages"`
 }
 
 type LessonPlan struct {
-	LessonMetadata LessonMetadata `json:"lessonMetadata"`
-	Activities     []LessonActivity      `json:"activities"`
+	LessonMetadata LessonMetadata   `json:"lessonMetadata"`
+	Activities     []LessonActivity `json:"activities"`
 }
 
 // POST /generate-lesson
@@ -72,7 +72,7 @@ func GenerateLessonHandler(w http.ResponseWriter, r *http.Request) {
 	cachePayload, _ := json.Marshal(lessonReq)
 	payloadStr := string(cachePayload)
 	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+	if cached, found, _ := cacheInstance.CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); found {
 		log.Printf("[GenerateLessonHandler] Cache hit for lesson generation")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(cached)
@@ -98,26 +98,7 @@ func GenerateLessonHandler(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	endpoint := "/generate-lesson"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		log.Printf("[GenerateLessonHandler] No config found for endpoint: %s", endpoint)
-		utils.WriteJSONError(w, "no config found for endpoint: "+endpoint, http.StatusInternalServerError)
-		return
-	}
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general" // fallback
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		log.Printf("[GenerateLessonHandler] Failed to get client %s: %v", clientName, err)
-		utils.WriteJSONError(w, "failed to get client "+clientName+": "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	log.Printf("[GenerateLessonHandler] Calling LLM client: %s", clientName)
-
-	rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		log.Printf("[GenerateLessonHandler] LLM call failed: %v", err)
 		utils.WriteJSONError(w, "Failed to generate lesson", http.StatusInternalServerError)
@@ -148,16 +129,16 @@ func GenerateLessonHandler(w http.ResponseWriter, r *http.Request) {
 		title := utils.Trim(parts[1])
 		objective := utils.Trim(parts[2])
 		activities = append(activities, LessonActivity{
-			ID: uuid.New().String(),
-			Leader: leader,
-			Title:  title,
+			ID:        uuid.New().String(),
+			Leader:    leader,
+			Title:     title,
 			Objective: objective,
 		})
 	}
 
 	// Synthesize lesson metadata from request
 	metadata := LessonMetadata{
-		Title:      lessonReq.LessonTitle,
+		Title:     lessonReq.LessonTitle,
 		Objective: lessonReq.LessonObjective,
 	}
 	// Compose final lesson
@@ -176,7 +157,7 @@ func GenerateLessonHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Store response in cache
-	_ = cache.Get().CacheByPayload(payloadStr, finalBytes)
+	_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	log.Printf("[GenerateLessonHandler] Successfully generated lesson, cached response")
 	w.Header().Set("Content-Type", "application/json")
 	_, writeErr := w.Write(finalBytes)

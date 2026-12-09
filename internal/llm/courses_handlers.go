@@ -4,12 +4,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"strings"
 
-	"agent-core/internal/cache"
-	"agent-core/internal/llm/configs"
 	"agent-core/internal/llm/utils"
-	"agent-core/internal/prompt"
 )
 
 // CourseIntelligentSearchHandler - POST /courses/intelligent-search
@@ -21,9 +17,8 @@ func CourseIntelligentSearchHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	log.Printf("[CourseIntelligentSearchHandler] Parsed request for query: %s", req.Query)
 
-	response := handleLLMRequest(w, req, "courseSearchPrompt", "/courses/intelligent-search")
+	response := handleLLMRequest(w, r, req, "courseSearchPrompt", "/courses/intelligent-search")
 	if response != nil {
 		var searchResp CourseIntelligentSearchResponse
 		if err := json.Unmarshal(response, &searchResp); err != nil {
@@ -47,7 +42,7 @@ func CourseExplainRelevanceHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := handleLLMRequest(w, req, "courseRelevancePrompt", "/courses/explain-relevance")
+	response := handleLLMRequest(w, r, req, "courseRelevancePrompt", "/courses/explain-relevance")
 	if response != nil {
 		var explainResp CourseExplainRelevanceResponse
 		if err := json.Unmarshal(response, &explainResp); err != nil {
@@ -68,7 +63,7 @@ func CourseCompareHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := handleLLMRequest(w, req, "courseComparePrompt", "/courses/compare")
+	response := handleLLMRequest(w, r, req, "courseComparePrompt", "/courses/compare")
 	if response != nil {
 		var compareResp CourseCompareResponse
 		if err := json.Unmarshal(response, &compareResp); err != nil {
@@ -96,7 +91,7 @@ func CourseSuggestPathHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := handleLLMRequest(w, req, "courseSuggestPathPrompt", "/courses/suggest-path")
+	response := handleLLMRequest(w, r, req, "courseSuggestPathPrompt", "/courses/suggest-path")
 	if response != nil {
 		var pathResp CourseSuggestPathResponse
 		if err := json.Unmarshal(response, &pathResp); err != nil {
@@ -126,7 +121,7 @@ func CourseChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := handleLLMRequest(w, req, "courseChatPrompt", "/courses/chat")
+	response := handleLLMRequest(w, r, req, "courseChatPrompt", "/courses/chat")
 	if response != nil {
 		var chatResp CourseChatResponse
 		if err := json.Unmarshal(response, &chatResp); err != nil {
@@ -139,95 +134,4 @@ func CourseChatHandler(w http.ResponseWriter, r *http.Request) {
 		finalBytes, _ := json.Marshal(chatResp)
 		w.Write(finalBytes)
 	}
-}
-
-// handleLLMRequest is a helper function to reduce code duplication
-func handleLLMRequest(w http.ResponseWriter, req interface{}, promptKey string, endpoint string) []byte {
-	log.Printf("[handleLLMRequest] Processing request for endpoint: %s", endpoint)
-	cachePayload, _ := json.Marshal(req)
-	payloadStr := string(cachePayload)
-	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
-		log.Printf("[handleLLMRequest] Cache hit for endpoint: %s", endpoint)
-		w.Header().Set("Content-Type", "application/json")
-		return cached
-	}
-	log.Printf("[handleLLMRequest] Cache miss for endpoint: %s, calling LLM", endpoint)
-
-	basePrompt, err := prompt.GetPrompt(promptKey)
-	if err != nil {
-		log.Printf("[handleLLMRequest] Failed to load prompt %s: %v", promptKey, err)
-		utils.WriteJSONError(w, "Failed to load prompt", http.StatusInternalServerError)
-		return nil
-	}
-
-	// Check if this is a V2 request with memory context
-	logRequestType(req, endpoint)
-	var systemPrompt string
-
-	if isV2Request(req) {
-		// V2: Use memory-based context extraction
-		log.Printf("[handleLLMRequest] Using V2 memory context for endpoint: %s", endpoint)
-		contextData := extractV2ContextCompat(req)
-		systemPrompt = buildV2SystemPrompt(basePrompt, contextData)
-	} else {
-		// V1: Use legacy persona-based system
-		log.Printf("[handleLLMRequest] Using V1 persona system for endpoint: %s", endpoint)
-		agentID, persona := ExtractPersona(req)
-		systemPrompt = BuildPersonaSystemPrompt(agentID, persona, basePrompt)
-	}
-
-	userMessage, _ := json.Marshal(req)
-
-	// Build the final enriched prompt
-	enrichedPrompt := systemPrompt + "\n" + string(userMessage)
-
-	// Print the entire enriched prompt before sending to AI
-	log.Printf("\n" + strings.Repeat("=", 80))
-	log.Printf("[ENRICHED PROMPT] Endpoint: %s", endpoint)
-	log.Printf(strings.Repeat("=", 80))
-	log.Printf("%s", enrichedPrompt)
-	log.Printf(strings.Repeat("=", 80) + "\n")
-
-	payload := map[string]interface{}{
-		"model": "deepseek-chat",
-		"input": map[string]string{
-			"prompt": enrichedPrompt,
-		},
-	}
-
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		config, _ = configs.GetDeepseekConfig("/chat")
-	}
-
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		log.Printf("[handleLLMRequest] Failed to get client %s: %v", clientName, err)
-		utils.WriteJSONError(w, "failed to get client", http.StatusInternalServerError)
-		return nil
-	}
-	log.Printf("[handleLLMRequest] Calling LLM client: %s", clientName)
-
-	rawResponse, err := client.Call(endpoint, payload)
-	if err != nil {
-		log.Printf("[handleLLMRequest] LLM call failed for endpoint %s: %v", endpoint, err)
-		utils.WriteJSONError(w, "Failed to call LLM", http.StatusInternalServerError)
-		return nil
-	}
-	log.Printf("[handleLLMRequest] Received LLM response for endpoint: %s", endpoint)
-
-	// Clean the JSON response to remove markdown code blocks and extra text
-	cleanedResponse := utils.CleanJSONResponse(rawResponse)
-	responseBytes := []byte(cleanedResponse)
-
-	_ = cache.Get().CacheByPayload(payloadStr, responseBytes)
-	log.Printf("[handleLLMRequest] Successfully processed request for endpoint: %s, cached response", endpoint)
-	w.Header().Set("Content-Type", "application/json")
-	return responseBytes
 }

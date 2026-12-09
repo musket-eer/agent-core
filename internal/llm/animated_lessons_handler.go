@@ -80,7 +80,7 @@ Rules:
 2.2) Prefer 2-3 keyPoints and 0-1 examples.
 3) Use previous and next topic only for smooth transitions.
 4) Keep output frontend-interpretable only.
-5) Text and demonstration are separate child regions; never describe overlay/stacking between them.
+5) Author one drawing stage. Put supporting notes in explanation, keyPoints, and examples.
 6) Choose exactly one primary demo modality for this topic: imageUrl OR sketchPath OR equations OR pedagogicalDiagram.
 7) demoPlan.kind must be one of: NONE, SKETCH_PATH, EQUATION_REVEAL, IMAGE_DRAW, PHYSICS_GRAPH, PHYSICS_DIAGRAM.
 8) demoPlan.kind must agree with modality fields:
@@ -394,7 +394,7 @@ func GenerateAnimatedKnowledgeGraphHandler(w http.ResponseWriter, r *http.Reques
 	}
 
 	cachePayload, _ := json.Marshal(req)
-	cacheKey := animatedKnowledgeGraphEndpoint + ":" + string(cachePayload)
+	cacheKey := learnerCacheKey(r.Context(), animatedKnowledgeGraphEndpoint+":"+string(cachePayload))
 	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
 		var cachedResp AnimatedLessonResponse
 		if err := json.Unmarshal(cached, &cachedResp); err == nil {
@@ -405,7 +405,7 @@ func GenerateAnimatedKnowledgeGraphHandler(w http.ResponseWriter, r *http.Reques
 
 	var releaseQueue func()
 	for {
-		leader, release := beginQueuedRequest(cacheKey)
+		leader, release := beginQueuedRequest(r.Context(), cacheKey)
 		if leader {
 			releaseQueue = release
 			break
@@ -420,10 +420,10 @@ func GenerateAnimatedKnowledgeGraphHandler(w http.ResponseWriter, r *http.Reques
 	}
 	defer releaseQueue()
 	start := time.Now()
-	resp, modelName, validationStatus, err := generateAnimatedKnowledgeGraph(context.Background(), req)
+	resp, modelName, validationStatus, err := generateAnimatedKnowledgeGraph(r.Context(), req)
 	latency := time.Since(start).Milliseconds()
-	log.Printf("[GenerateAnimatedKnowledgeGraph] request_id=%s topic=%q model=%s latency_ms=%d token_usage=%s validation=%s",
-		requestID, req.Topic, modelName, latency, "unavailable", validationStatus)
+	log.Printf("[GenerateAnimatedKnowledgeGraph] request_id=%s model=%s latency_ms=%d token_usage=%s validation=%s",
+		requestID, modelName, latency, "unavailable", validationStatus)
 
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
@@ -479,7 +479,7 @@ func GenerateAnimatedTreeSlideHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cachePayload, _ := json.Marshal(req)
-	cacheKey := animatedTreeSlideEndpoint + ":" + string(cachePayload)
+	cacheKey := learnerCacheKey(r.Context(), animatedTreeSlideEndpoint+":"+string(cachePayload))
 	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
 		var cachedResp AnimatedTreeSlideResponse
 		if err := json.Unmarshal(cached, &cachedResp); err == nil {
@@ -490,7 +490,7 @@ func GenerateAnimatedTreeSlideHandler(w http.ResponseWriter, r *http.Request) {
 
 	var releaseQueue func()
 	for {
-		leader, release := beginQueuedRequest(cacheKey)
+		leader, release := beginQueuedRequest(r.Context(), cacheKey)
 		if leader {
 			releaseQueue = release
 			break
@@ -505,10 +505,10 @@ func GenerateAnimatedTreeSlideHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer releaseQueue()
 	start := time.Now()
-	resp, modelName, validationStatus, err := generateAnimatedTreeSlide(context.Background(), req)
+	resp, modelName, validationStatus, err := generateAnimatedTreeSlide(r.Context(), req)
 	latency := time.Since(start).Milliseconds()
-	log.Printf("[GenerateAnimatedTreeSlide] request_id=%s topic=%q model=%s latency_ms=%d token_usage=%s validation=%s",
-		requestID, req.Topic, modelName, latency, "unavailable", validationStatus)
+	log.Printf("[GenerateAnimatedTreeSlide] request_id=%s model=%s latency_ms=%d token_usage=%s validation=%s",
+		requestID, modelName, latency, "unavailable", validationStatus)
 
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
@@ -604,6 +604,7 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 	if endpoint == animatedNodeContentEndpoint {
 		cacheKey = endpoint + ":" + strings.TrimSpace(req.LessonID) + ":" + strings.TrimSpace(req.CurrentTopic.ID)
 	}
+	cacheKey = learnerCacheKey(r.Context(), cacheKey)
 	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
 		var cachedResp AnimatedSlideContentResponse
 		if err := json.Unmarshal(cached, &cachedResp); err == nil {
@@ -614,7 +615,7 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 
 	var releaseQueue func()
 	for {
-		leader, release := beginQueuedRequest(cacheKey)
+		leader, release := beginQueuedRequest(r.Context(), cacheKey)
 		if leader {
 			releaseQueue = release
 			break
@@ -629,10 +630,10 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 	}
 	defer releaseQueue()
 	start := time.Now()
-	resp, modelName, validationStatus, err := generateAnimatedSlideContent(context.Background(), req, endpoint, policy)
+	resp, modelName, validationStatus, err := generateAnimatedSlideContent(r.Context(), req, endpoint, policy)
 	latency := time.Since(start).Milliseconds()
-	log.Printf("[GenerateAnimatedSlideContent] request_id=%s endpoint=%s topic_id=%q model=%s latency_ms=%d token_usage=%s validation=%s",
-		requestID, endpoint, req.CurrentTopic.ID, modelName, latency, "unavailable", validationStatus)
+	log.Printf("[GenerateAnimatedSlideContent] request_id=%s endpoint=%s model=%s latency_ms=%d token_usage=%s validation=%s",
+		requestID, endpoint, modelName, latency, "unavailable", validationStatus)
 
 	if err != nil {
 		if strings.Contains(err.Error(), "LLM_INVALID_OUTPUT") {
@@ -669,11 +670,6 @@ func generateAnimatedKnowledgeGraph(ctx context.Context, req AnimatedLessonReque
 		modelForLogs = "provider_default(" + clientName + ")"
 	}
 
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		return AnimatedLessonResponse{}, modelForLogs, "failed", err
-	}
-
 	seed := stableSeedFromRequest(req)
 	userPrompt := buildAnimatedUserPrompt(req)
 	systemPrompt := loadAnimatedSystemPrompt()
@@ -692,7 +688,7 @@ func generateAnimatedKnowledgeGraph(ctx context.Context, req AnimatedLessonReque
 	if forceModel {
 		payload["model"] = cfg.ModelId
 	}
-	rawOutput, err := callLLMWithTimeout(ctx, client, animatedKnowledgeGraphEndpoint, payload)
+	rawOutput, err := queuedConfiguredCall(ctx, animatedKnowledgeGraphEndpoint, payload)
 	if err != nil {
 		return AnimatedLessonResponse{}, modelForLogs, "failed", err
 	}
@@ -721,11 +717,6 @@ func generateAnimatedTreeSlide(ctx context.Context, req AnimatedLessonRequest) (
 		modelForLogs = "provider_default(" + clientName + ")"
 	}
 
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		return AnimatedTreeSlideResponse{}, modelForLogs, "failed", err
-	}
-
 	seed := stableSeedFromRequest(req)
 	userPrompt := buildAnimatedTreeSlideUserPrompt(req)
 	systemPrompt := loadAnimatedTreeSlideSystemPrompt()
@@ -744,7 +735,7 @@ func generateAnimatedTreeSlide(ctx context.Context, req AnimatedLessonRequest) (
 	if forceModel {
 		payload["model"] = cfg.ModelId
 	}
-	rawOutput, err := callLLMWithTimeout(ctx, client, animatedTreeSlideEndpoint, payload)
+	rawOutput, err := queuedConfiguredCall(ctx, animatedTreeSlideEndpoint, payload)
 	if err != nil {
 		return AnimatedTreeSlideResponse{}, modelForLogs, "failed", err
 	}
@@ -776,11 +767,6 @@ func generateAnimatedSlideContent(ctx context.Context, req AnimatedSlideContentR
 		modelForLogs = "provider_default(" + clientName + ")"
 	}
 
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		return AnimatedSlideContentResponse{}, modelForLogs, "failed", err
-	}
-
 	seed := stableSeedFromSlideRequest(req)
 	systemPrompt := loadAnimatedSlideSystemPrompt()
 	userPrompt := buildAnimatedSlideUserPrompt(req)
@@ -799,7 +785,7 @@ func generateAnimatedSlideContent(ctx context.Context, req AnimatedSlideContentR
 	if forceModel {
 		payload["model"] = cfg.ModelId
 	}
-	rawOutput, err := callLLMWithTimeout(ctx, client, endpoint, payload)
+	rawOutput, err := queuedConfiguredCall(ctx, endpoint, payload)
 	if err != nil {
 		return AnimatedSlideContentResponse{}, modelForLogs, "failed", err
 	}
@@ -3728,8 +3714,8 @@ Hard constraints:
 - Return strict JSON only.
 - If presentationMode is scene, include a populated scene object.
 - Keep output frontend-interpretable (no custom node DSL, no canvas scripting).
-- Text and demo are separate child regions; do not describe overlay behavior.
-- Keep text concise for fixed slide regions:
+- Author one drawing stage and keep supporting notes in the text fields.
+- Keep supporting notes concise:
   - explanation max 260 chars
   - keyPoints: 2-3 items, each <= 90 chars
   - examples: 0-1 item, each <= 110 chars
@@ -3962,32 +3948,6 @@ func buildAnimatedSlideRepairPrompt(req AnimatedSlideContentRequest, rawOutput s
 	return sb.String()
 }
 
-func callLLMWithTimeout(ctx context.Context, client LLMClient, endpoint string, payload map[string]interface{}) (string, error) {
-	q := getLLMCallQueue()
-	modelName := inferModelName(payload)
-	clientAlias := inferClientAlias(endpoint)
-	contentKind := inferContentKind(endpoint)
-	start := time.Now()
-	log.Printf("[LLMDispatch] endpoint=%s content=%s client=%s model=%s", endpoint, contentKind, clientAlias, modelName)
-
-	out, err := q.submit(ctx, func() (string, error) {
-		return client.Call(endpoint, payload)
-	})
-	latencyMs := time.Since(start).Milliseconds()
-	if err != nil {
-		if strings.Contains(err.Error(), "LLM_QUEUE_OVERLOADED") {
-			log.Printf("[LLMResult] endpoint=%s content=%s client=%s model=%s latency_ms=%d status=queue_overloaded",
-				endpoint, contentKind, clientAlias, modelName, latencyMs)
-		}
-		log.Printf("[LLMResult] endpoint=%s content=%s client=%s model=%s latency_ms=%d status=error err=%v",
-			endpoint, contentKind, clientAlias, modelName, latencyMs, err)
-		return "", err
-	}
-	log.Printf("[LLMResult] endpoint=%s content=%s client=%s model=%s latency_ms=%d status=ok",
-		endpoint, contentKind, clientAlias, modelName, latencyMs)
-	return out, nil
-}
-
 func stableSeedFromRequest(req AnimatedLessonRequest) int {
 	serialized, _ := json.Marshal(req)
 	hasher := fnv.New32a()
@@ -4056,11 +4016,14 @@ func hasJSONContentType(r *http.Request) bool {
 	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
 }
 
-func beginQueuedRequest(cacheKey string) (bool, func()) {
+func beginQueuedRequest(ctx context.Context, cacheKey string) (bool, func()) {
 	hash := cache.HashPayload(cacheKey)
 	waitCh, leader := animatedQueue.begin(hash)
 	if !leader {
-		<-waitCh
+		select {
+		case <-waitCh:
+		case <-ctx.Done():
+		}
 		return false, nil
 	}
 	markQueueStatus(hash, "inflight")
@@ -4077,44 +4040,6 @@ func markQueueStatus(hash string, status string) {
 	}
 	key := "queue:inflight:" + hash
 	_ = c.Upstash.StoreWithTTL(key, []byte(fmt.Sprintf(`{"status":"%s"}`, status)), 30)
-}
-
-func inferModelName(payload map[string]interface{}) string {
-	if payload == nil {
-		return "unknown"
-	}
-	if model, ok := payload["model"].(string); ok && strings.TrimSpace(model) != "" {
-		return model
-	}
-	return "unknown"
-}
-
-func inferClientAlias(endpoint string) string {
-	if cfg, ok := configs.GetDeepseekConfig(endpoint); ok && strings.TrimSpace(cfg.ClientName) != "" {
-		return cfg.ClientName
-	}
-	return "unknown"
-}
-
-func inferContentKind(endpoint string) string {
-	switch endpoint {
-	case animatedKnowledgeGraphEndpoint, animatedTreeSlideEndpoint:
-		return "skeleton_generation"
-	case animatedSlideContentEndpoint, animatedSlideSceneEndpoint, animatedNodeContentEndpoint:
-		return "node_content_generation"
-	case "/generate-course-graph":
-		return "course_graph_generation"
-	case "/generate-lesson-index-plan":
-		return "lesson_index_generation"
-	case "/generate-exam":
-		return "exam_generation"
-	case "/submit-session":
-		return "grading"
-	case "/reflection/generate-task-reflection":
-		return "task_reflection_generation"
-	default:
-		return "generic_generation"
-	}
 }
 
 func shouldForceModelOverride(clientName string) bool {

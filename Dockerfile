@@ -9,7 +9,6 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o agent-core ./cmd/main.go
 FROM alpine:latest
 WORKDIR /root/
 COPY --from=builder /app/agent-core .
-COPY --from=builder /app/.env .
 COPY --from=builder /app/internal/llm/configs ./internal/llm/configs
 COPY --from=builder /app/configs/prompts ./configs/prompts
 

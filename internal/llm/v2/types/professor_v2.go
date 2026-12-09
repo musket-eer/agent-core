@@ -11,6 +11,7 @@ type ProfessorChatV2Request struct {
 	StudentMessage string                 `json:"studentMessage"`
 	CourseDetails  map[string]interface{} `json:"courseDetails"`
 	StudentProfile map[string]interface{} `json:"studentProfile"`
+	Notes          string                 `json:"notes,omitempty"`
 }
 
 // ProfessorChatV2Response represents the chat response
@@ -27,6 +28,7 @@ type ProfessorGenerateNotesV2Request struct {
 	CourseDifficultyLevel string `json:"courseDifficultyLevel"`
 	LessonTitle           string `json:"lessonTitle"`
 	LessonObjective       string `json:"lessonObjective"`
+	LessonAssessment      string `json:"lessonAssessment,omitempty"`
 	EducationLevel        string `json:"educationLevel"`
 	LearningStyle         string `json:"learningStyle"`
 }

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"agent-core/internal/cache"
-	"agent-core/internal/llm/configs"
 	"agent-core/internal/llm/utils"
 	"agent-core/internal/prompt"
 )
@@ -62,7 +61,6 @@ func chatHandlerWithRole(promptKey string, agentRole string, endpoint string) ht
 			utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 			return
 		}
-		log.Printf("[chatHandlerWithRole] Parsed request for lesson: %s", req.Title)
 
 		// Overwrite agent role to ensure it's correct for this endpoint
 		req.AgentRole = agentRole
@@ -89,7 +87,7 @@ func chatHandlerWithRole(promptKey string, agentRole string, endpoint string) ht
 		emotionalResponse := rand.Intn(10)
 		payloadStr := string(userDetailsJson) + fmt.Sprintf("%d", emotionalResponse)
 		cacheInstance := cache.Get()
-		if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+		if cached, found, _ := cacheInstance.CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); found {
 			log.Printf("[chatHandlerWithRole] Cache hit for chat")
 			w.Header().Set("Content-Type", "application/json")
 			w.Write(cached)
@@ -105,27 +103,7 @@ func chatHandlerWithRole(promptKey string, agentRole string, endpoint string) ht
 				"prompt": fullPrompt,
 			},
 		}
-		config, ok := configs.GetDeepseekConfig(endpoint)
-		if !ok {
-			log.Printf("[chatHandlerWithRole] No config found for endpoint: %s", endpoint)
-			utils.WriteJSONError(w, "no config found for endpoint: "+endpoint, http.StatusInternalServerError)
-			return
-		}
-
-		clientName := config.ClientName
-		if clientName == "" {
-			clientName = "general" // fallback
-		}
-
-		client, err := GetLLMClient(clientName)
-		if err != nil {
-			log.Printf("[chatHandlerWithRole] Failed to get client %s: %v", clientName, err)
-			utils.WriteJSONError(w, "failed to get client "+clientName+": "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		log.Printf("[chatHandlerWithRole] Calling LLM client: %s", clientName)
-
-		chatResp, err := client.Call(endpoint, payload)
+		chatResp, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 		if err != nil {
 			log.Printf("[chatHandlerWithRole] LLM call failed: %v", err)
 			utils.WriteJSONError(w, "Failed to generate chat response", http.StatusInternalServerError)
@@ -144,7 +122,7 @@ func chatHandlerWithRole(promptKey string, agentRole string, endpoint string) ht
 			return
 		}
 		// Store response in cache
-		_ = cache.Get().CacheByPayload(payloadStr, respBytes)
+		_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), respBytes)
 		log.Printf("[chatHandlerWithRole] Successfully generated chat response, cached")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(respBytes)

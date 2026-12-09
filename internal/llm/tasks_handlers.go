@@ -1,10 +1,10 @@
 package llm
 
 import (
+	"agent-core/internal/llm/utils"
 	"encoding/json"
 	"log"
 	"net/http"
-	"agent-core/internal/llm/utils"
 )
 
 // TasksGenerateSuggestionsHandler - POST /tasks/generate-suggestions
@@ -16,7 +16,7 @@ func TasksGenerateSuggestionsHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksSuggestionsPrompt", "/tasks/generate-suggestions")
+	response := handleLLMRequest(w, r, req, "tasksSuggestionsPrompt", "/tasks/generate-suggestions")
 	if response != nil {
 		var resp TasksGenerateSuggestionsResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -36,14 +36,14 @@ func TasksPrioritizeHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksPrioritizePrompt", "/tasks/prioritize")
+	response := handleLLMRequest(w, r, req, "tasksPrioritizePrompt", "/tasks/prioritize")
 	if response != nil {
 		var resp TasksPrioritizeResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
 			resp = TasksPrioritizeResponse{
 				PrioritizedTasks: []PrioritizedTask{}, Reasoning: string(response),
 				TimeAllocation: TimeAllocation{Morning: []string{}, Afternoon: []string{}, Evening: []string{}},
-				Suggestions: []string{},
+				Suggestions:    []string{},
 			}
 		}
 		finalBytes, _ := json.Marshal(resp)
@@ -60,7 +60,7 @@ func TasksBreakDownHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksBreakDownPrompt", "/tasks/break-down")
+	response := handleLLMRequest(w, r, req, "tasksBreakDownPrompt", "/tasks/break-down")
 	if response != nil {
 		var resp TasksBreakDownResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -80,7 +80,7 @@ func TasksProductivityInsightsHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksProductivityPrompt", "/tasks/productivity-insights")
+	response := handleLLMRequest(w, r, req, "tasksProductivityPrompt", "/tasks/productivity-insights")
 	if response != nil {
 		var resp TasksProductivityInsightsResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -103,7 +103,7 @@ func TasksGenerateScheduleHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksSchedulePrompt", "/tasks/generate-schedule")
+	response := handleLLMRequest(w, r, req, "tasksSchedulePrompt", "/tasks/generate-schedule")
 	if response != nil {
 		var resp TasksGenerateScheduleResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -125,12 +125,12 @@ func TasksChatHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksChatPrompt", "/tasks/chat")
+	response := handleLLMRequest(w, r, req, "tasksChatPrompt", "/tasks/chat")
 	if response != nil {
 		var resp TasksChatResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
 			resp = TasksChatResponse{
-				Response: string(response), SuggestedActions: []SuggestedAction{}, 
+				Response: string(response), SuggestedActions: []SuggestedAction{},
 				TaskRecommendations: []TaskRecommendation{},
 			}
 		}
@@ -148,7 +148,7 @@ func TasksMotivationHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "tasksMotivationPrompt", "/tasks/motivation")
+	response := handleLLMRequest(w, r, req, "tasksMotivationPrompt", "/tasks/motivation")
 	if response != nil {
 		var resp TasksMotivationResponse
 		if err := json.Unmarshal(response, &resp); err != nil {

@@ -203,48 +203,18 @@ type sessionExamMap struct {
 }
 
 type enrichedSubmission struct {
-	SessionID string
-	ExamID    string
-	UserID    string
-	Answers   map[string]interface{}
-	Bundle    gradingBundle
+	NextAttempt int
+	SessionID   string
+	ExamID      string
+	UserID      string
+	Answers     map[string]interface{}
+	Bundle      gradingBundle
 }
 
 type gradingOutput struct {
 	Score    float64 `json:"score"`
 	Feedback string  `json:"feedback"`
 }
-
-type examSecretStore interface {
-	StoreWithTTL(key string, value []byte, ttl int) error
-	Retrieve(key string) ([]byte, error)
-	Check(key string) (bool, error)
-}
-
-type upstashExamSecretStore struct{}
-
-func (upstashExamSecretStore) StoreWithTTL(key string, value []byte, ttl int) error {
-	if cache.Upstash == nil {
-		return fmt.Errorf("upstash not configured")
-	}
-	return cache.Upstash.StoreWithTTL(key, value, ttl)
-}
-
-func (upstashExamSecretStore) Retrieve(key string) ([]byte, error) {
-	if cache.Upstash == nil {
-		return nil, fmt.Errorf("upstash not configured")
-	}
-	return cache.Upstash.Retrieve(key)
-}
-
-func (upstashExamSecretStore) Check(key string) (bool, error) {
-	if cache.Upstash == nil {
-		return false, fmt.Errorf("upstash not configured")
-	}
-	return cache.Upstash.Check(key)
-}
-
-var secretStore examSecretStore = upstashExamSecretStore{}
 
 func GenerateExamHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -288,28 +258,77 @@ func GenerateExamHandler(w http.ResponseWriter, r *http.Request) {
 		UnitTitle:     strings.ToLower(req.UnitTitle),
 		UnitObjective: strings.ToLower(req.UnitObjective),
 	})
-	cacheKey := generateExamContractEndpoint + ":" + string(cachePayload)
+	owner := ""
+	if learner := requestLearner(r.Context()); learner != nil {
+		owner = learner.userID
+	}
+	cacheKey := learnerCacheKey(r.Context(), generateExamContractEndpoint+":"+string(cachePayload))
+	if existing, err := examSessionOwner(req.SessionID); err != nil {
+		writeExamContractError(w, 500, "INTERNAL_ERROR", "failed to read exam session")
+		return
+	} else if existing != nil && owner != "" && existing.UserID != owner {
+		writeExamContractError(w, 403, "FORBIDDEN", "exam session unavailable")
+		return
+	}
 
-	var artifact generatedExamArtifact
-	if cached, found, _ := cache.Get().CheckByPayload(cacheKey); found {
-		if err := json.Unmarshal(cached, &artifact); err == nil {
-			if err := persistExamSecretState(req.SessionID, "", artifact); err != nil {
-				log.Printf("[GenerateExam] request_id=%s session_id=%s exam_id=%s persist_bundle=failed", requestID, req.SessionID, artifact.ExamID)
-				writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist grading state")
+	if existing, err := retrieveOptionalKey("exam:launch:" + req.SessionID); err != nil {
+		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to read exam session")
+		return
+	} else if existing != nil {
+		if owner != "" {
+			session, err := examSessionOwner(req.SessionID)
+			if err != nil || session == nil || session.UserID != owner {
+				writeExamContractError(w, 403, "FORBIDDEN", "exam session unavailable")
 				return
 			}
-			log.Printf("[GenerateExam] request_id=%s session_id=%s exam_id=%s source=cache generation=success", requestID, req.SessionID, artifact.ExamID)
-			writeExamContractJSON(w, http.StatusOK, GenerateExamContractResponse{
-				SessionID:   req.SessionID,
-				ExamID:      artifact.ExamID,
-				StudentView: artifact.StudentView,
-			})
+		}
+		writeExamContractJSON(w, http.StatusOK, json.RawMessage(existing))
+		return
+	}
+
+	hash := cache.HashPayload(cacheKey)
+	artifactKey := "exam:artifact:" + hash
+	var artifact generatedExamArtifact
+	if cached, err := retrieveOptionalKey(artifactKey); err == nil && json.Unmarshal(cached, &artifact) == nil && artifact.ExamID != "" {
+		writeExamLaunch(w, req.SessionID, owner, artifact)
+		return
+	}
+
+	// Older stores held generated artifacts under a bare response-cache hash.
+	if cached, err := retrieveOptionalKey(hash); owner == "" && err == nil && cached != nil && json.Unmarshal(cached, &artifact) == nil && artifact.ExamID != "" {
+		writeExamLaunch(w, req.SessionID, owner, artifact)
+		return
+	}
+
+	if owner != "" {
+		release, err := claimExamWork("launch:" + owner + ":" + req.SessionID)
+		if err != nil {
+			writeExamContractError(w, 500, "INTERNAL_ERROR", "could not start exam generation")
+			return
+		}
+		if release == nil {
+			writeExamContractError(w, 409, "GENERATION_IN_PROGRESS", "Exam generation is in progress. Retry shortly")
+			return
+		}
+		defer release()
+		if existing, err := retrieveOptionalKey("exam:launch:" + req.SessionID); err != nil {
+			writeExamContractError(w, 500, "INTERNAL_ERROR", "failed to read exam session")
+			return
+		} else if existing != nil {
+			session, err := examSessionOwner(req.SessionID)
+			if err != nil || session == nil || session.UserID != owner {
+				writeExamContractError(w, 403, "FORBIDDEN", "exam session unavailable")
+				return
+			}
+			writeExamContractJSON(w, 200, json.RawMessage(existing))
 			return
 		}
 	}
+	generationCtx, cancel := context.WithTimeout(r.Context(), 8*time.Minute)
+	defer cancel()
 
 	start := time.Now()
-	artifact, model, validation, err := generateExamArtifact(context.Background(), req)
+	artifact, model, validation, err := generateExamArtifact(generationCtx, req)
 	log.Printf("[GenerateExam] request_id=%s session_id=%s exam_id=%s model=%s latency_ms=%d validation=%s",
 		requestID, req.SessionID, artifact.ExamID, model, time.Since(start).Milliseconds(), validation)
 	if err != nil {
@@ -322,21 +341,9 @@ func GenerateExamHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if payload, err := json.Marshal(artifact); err == nil {
-		_ = cache.Get().CacheByPayload(cacheKey, payload)
+		_ = secretStore.StoreWithTTL(artifactKey, payload, examBundleTTLSeconds)
 	}
-
-	if err := persistExamSecretState(req.SessionID, "", artifact); err != nil {
-		log.Printf("[GenerateExam] request_id=%s session_id=%s exam_id=%s persist_bundle=failed", requestID, req.SessionID, artifact.ExamID)
-		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist grading state")
-		return
-	}
-	log.Printf("[GenerateExam] request_id=%s session_id=%s exam_id=%s persist_bundle=ok generation=success", requestID, req.SessionID, artifact.ExamID)
-
-	writeExamContractJSON(w, http.StatusOK, GenerateExamContractResponse{
-		SessionID:   req.SessionID,
-		ExamID:      artifact.ExamID,
-		StudentView: artifact.StudentView,
-	})
+	writeExamLaunch(w, req.SessionID, owner, artifact)
 }
 
 func SubmitSessionHandler(w http.ResponseWriter, r *http.Request) {
@@ -355,22 +362,71 @@ func SubmitSessionHandler(w http.ResponseWriter, r *http.Request) {
 	req.SessionID = strings.TrimSpace(req.SessionID)
 	req.ExamID = strings.TrimSpace(req.ExamID)
 	req.UserID = strings.TrimSpace(req.UserID)
+	learner := requestLearner(r.Context())
+	if learner != nil {
+		req.UserID = learner.userID
+	}
 	if req.SessionID == "" || req.ExamID == "" || req.UserID == "" || len(req.Answers) == 0 {
 		writeExamContractError(w, http.StatusBadRequest, "INVALID_REQUEST", "sessionId, examId, userId, and answers are required")
 		return
 	}
 	requestID := requestIDFromHeader(r)
 
-	enriched, code, msg, err := enrichSubmission(req)
+	receiptKey := examReceiptKey(req, r.Header.Get("Idempotency-Key"))
+	if replay, err := retrieveOptionalKey(receiptKey); err != nil {
+		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to read submission receipt")
+		return
+	} else if replay != nil {
+		writeExamContractJSON(w, http.StatusOK, json.RawMessage(replay))
+		return
+	}
+
+	enriched, code, msg, err := enrichSubmission(req, learner != nil)
 	if err != nil {
+		// A concurrent request may have consumed the last attempt since the first receipt lookup.
+		if replay, readErr := retrieveOptionalKey(receiptKey); readErr == nil && replay != nil {
+			writeExamContractJSON(w, http.StatusOK, json.RawMessage(replay))
+			return
+		}
+
 		log.Printf("[SubmitSession] request_id=%s session_id=%s exam_id=%s bundle_fetch=failed failure_code=%s",
 			requestID, req.SessionID, req.ExamID, code)
 		writeExamContractErrorByCode(w, code, msg)
 		return
 	}
 
+	if learner != nil {
+		pending, err := savePendingExam(req, r.Header.Get("Idempotency-Key"))
+		if err != nil {
+			writeExamContractError(w, 500, "INTERNAL_ERROR", "failed to save answers before grading")
+			return
+		}
+		if !pending {
+			writeExamContractError(w, 409, "INVALID_REQUEST", "retry using the original submitted answers")
+			return
+		}
+		release, err := claimExamWork("grade:" + receiptKey)
+		if err != nil {
+			writeExamContractError(w, 500, "INTERNAL_ERROR", "answers saved, but grading could not start")
+			return
+		}
+		if release == nil {
+			writeExamContractError(w, 409, "GRADING_IN_PROGRESS", "Answers saved. Grading is already in progress")
+			return
+		}
+		defer release()
+		if replay, err := retrieveOptionalKey(receiptKey); err != nil {
+			writeExamContractError(w, 500, "INTERNAL_ERROR", "failed to read submission receipt")
+			return
+		} else if replay != nil {
+			writeExamContractJSON(w, 200, json.RawMessage(replay))
+			return
+		}
+	}
+	gradingCtx, cancel := context.WithTimeout(r.Context(), 8*time.Minute)
+	defer cancel()
 	start := time.Now()
-	resp, detCount, llmCount, code, msg, err := gradeSubmission(r.Context(), enriched)
+	resp, detCount, llmCount, code, msg, err := gradeSubmission(gradingCtx, enriched)
 	latencyMs := time.Since(start).Milliseconds()
 	if err != nil {
 		log.Printf("[SubmitSession] request_id=%s session_id=%s exam_id=%s bundle_fetch=ok grading_latency_ms=%d deterministic=%d llm=%d failure_code=%s",
@@ -384,22 +440,19 @@ func SubmitSessionHandler(w http.ResponseWriter, r *http.Request) {
 		writeExamContractErrorByCode(w, "LLM_INVALID_OUTPUT", "graded response missing required fields")
 		return
 	}
-	if err := persistExamResult(enriched, resp); err != nil {
-		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist result")
+	saved, status, err := commitExamSubmission(enriched, resp, receiptKey)
+	if err != nil {
+		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist submission")
 		return
 	}
-	if err := persistUserRollup(enriched.UserID, resp); err != nil {
-		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist progress")
-		return
-	}
-	if err := updateSessionAttempt(enriched.SessionID, enriched.UserID, enriched.ExamID); err != nil {
-		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist attempts")
+	if status != "ok" {
+		writeExamContractErrorByCode(w, "INVALID_REQUEST", status)
 		return
 	}
 
 	log.Printf("[SubmitSession] request_id=%s session_id=%s exam_id=%s bundle_fetch=ok grading_latency_ms=%d deterministic=%d llm=%d failure_code=none",
 		requestID, enriched.SessionID, enriched.ExamID, latencyMs, detCount, llmCount)
-	writeExamContractJSON(w, http.StatusOK, resp)
+	writeExamContractJSON(w, http.StatusOK, json.RawMessage(saved))
 }
 
 // GetExamResultHandler returns latest safe graded result for session.
@@ -412,6 +465,17 @@ func GetExamResultHandler(w http.ResponseWriter, r *http.Request) {
 	if sessionID == "" {
 		writeExamContractError(w, http.StatusBadRequest, "INVALID_REQUEST", "sessionId is required")
 		return
+	}
+	if learner := requestLearner(r.Context()); learner != nil {
+		session, err := examSessionOwner(sessionID)
+		if err != nil {
+			writeExamContractError(w, 500, "INTERNAL_ERROR", "failed to read exam session")
+			return
+		}
+		if session == nil || session.UserID != learner.userID {
+			writeExamContractError(w, 404, "INVALID_REQUEST", "result not found")
+			return
+		}
 	}
 	raw, err := retrieveOptionalKey("exam:latest_result:" + sessionID)
 	if err != nil {
@@ -437,6 +501,9 @@ func GetExamProgressHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := strings.TrimSpace(r.URL.Query().Get("userId"))
+	if learner := requestLearner(r.Context()); learner != nil {
+		userID = learner.userID
+	}
 	if userID == "" {
 		writeExamContractError(w, http.StatusBadRequest, "INVALID_REQUEST", "userId is required")
 		return
@@ -468,17 +535,13 @@ func generateExamArtifact(ctx context.Context, req GenerateExamContractRequest) 
 	if !ok {
 		cfg, _ = configs.GetDeepseekConfig("/generate-exams")
 	}
-	client, err := getLLMClientByConfig(cfg)
-	if err != nil {
-		return generatedExamArtifact{}, cfg.ModelId, "failed", err
-	}
 
 	systemPrompt := loadExamPrompt()
 	userPrompt := buildExamPrompt(req)
 	examID := "exam_" + uuid.NewString()
 	seed := stableExamSeed(req)
 
-	raw, err := callLLMWithTimeout(ctx, client, generateExamContractEndpoint, map[string]interface{}{
+	raw, err := queuedConfiguredCall(ctx, generateExamContractEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  2600,
@@ -495,10 +558,10 @@ func generateExamArtifact(ctx context.Context, req GenerateExamContractRequest) 
 	if parseErr == nil && len(violations) == 0 {
 		return artifact, cfg.ModelId, "pass", nil
 	}
-	log.Printf("[GenerateExam] parse failed parse_error=%v violations=%v raw_prefix=%q", parseErr, violations, rawPrefix(raw, 400))
+	log.Print("[GenerateExam] output validation failed")
 
 	repairPrompt := buildExamRepairPrompt(req, raw, violations, parseErr)
-	repairedRaw, repairErr := callLLMWithTimeout(ctx, client, generateExamContractEndpoint, map[string]interface{}{
+	repairedRaw, repairErr := queuedConfiguredCall(ctx, generateExamContractEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.2,
 		"max_tokens":  2600,
@@ -513,7 +576,7 @@ func generateExamArtifact(ctx context.Context, req GenerateExamContractRequest) 
 
 	finalArtifact, finalViolations, finalParseErr := parseExamOutput(repairedRaw, req, examID)
 	if finalParseErr != nil || len(finalViolations) > 0 {
-		log.Printf("[GenerateExam] repair failed parse_error=%v violations=%v raw_prefix=%q", finalParseErr, finalViolations, rawPrefix(repairedRaw, 400))
+		log.Print("[GenerateExam] repaired output validation failed")
 		return generatedExamArtifact{}, cfg.ModelId, "failed", fmt.Errorf("LLM_INVALID_OUTPUT")
 	}
 	return finalArtifact, cfg.ModelId, "pass_after_repair", nil
@@ -666,13 +729,15 @@ func gradeSubmission(ctx context.Context, enriched enrichedSubmission) (SubmitSe
 		earned, feedback := gradeDeterministic(answer, provided, key)
 		method := "deterministic"
 		deterministicCount++
-		if shouldUseLLMGrading(key, provided) {
-			if llmScore, llmFeedback, ok := gradeWithLLM(ctx, answer, key); ok {
+		if shouldUseLLMGrading(key, provided) && strings.TrimSpace(valueToString(answer)) != "" {
+			if llmScore, llmFeedback, gradeErr := gradeWithLLM(ctx, answer, key); gradeErr == nil {
 				earned = llmScore
 				feedback = llmFeedback
 				method = "llm"
 				deterministicCount--
 				llmCount++
+			} else if requestLearner(ctx) != nil {
+				return SubmitSessionContractResponse{}, deterministicCount, llmCount, "GRADING_PENDING", "Answers saved. Retry grading", gradeErr
 			}
 		}
 		earned = clampToRange(earned, 0, key.Points)
@@ -772,44 +837,6 @@ func gradeDeterministic(answer interface{}, provided bool, key gradingKey) (floa
 	default:
 		return 0, "Unsupported question type."
 	}
-}
-
-func persistExamSecretState(sessionID string, userID string, artifact generatedExamArtifact) error {
-	bundlePayload, _ := json.Marshal(artifact.GradingBundle)
-	if err := secretStore.StoreWithTTL("exam:grading:"+artifact.ExamID, bundlePayload, examBundleTTLSeconds); err != nil {
-		return err
-	}
-	now := time.Now().Unix()
-	cap := examAttemptCap()
-	sessionPayload, _ := json.Marshal(sessionExamMap{
-		SessionID:  sessionID,
-		ExamID:     artifact.ExamID,
-		UserID:     userID,
-		Attempts:   0,
-		AttemptCap: cap,
-		CreatedAt:  now,
-		ExpiresAt:  now + int64(examBundleTTLSeconds),
-	})
-	if err := secretStore.StoreWithTTL("session:exam:"+sessionID, sessionPayload, examBundleTTLSeconds); err != nil {
-		return err
-	}
-	metaPayload, _ := json.Marshal(map[string]interface{}{
-		"examId":    artifact.ExamID,
-		"title":     artifact.StudentView.Title,
-		"questions": len(artifact.StudentView.Questions),
-	})
-	return secretStore.StoreWithTTL("exam:meta:"+artifact.ExamID, metaPayload, examBundleTTLSeconds)
-}
-
-func retrieveRequiredKey(key string) ([]byte, error) {
-	exists, err := secretStore.Check(key)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, fmt.Errorf("missing key")
-	}
-	return secretStore.Retrieve(key)
 }
 
 func loadExamPrompt() string {
@@ -1064,14 +1091,6 @@ func parseAnswerKey(questionType string, raw string) interface{} {
 	}
 }
 
-func rawPrefix(raw string, limit int) string {
-	raw = strings.TrimSpace(raw)
-	if len(raw) <= limit {
-		return raw
-	}
-	return raw[:limit]
-}
-
 func requestIDFromHeader(r *http.Request) string {
 	rid := strings.TrimSpace(r.Header.Get("X-Request-ID"))
 	if rid == "" {
@@ -1302,7 +1321,7 @@ func examAttemptCap() int {
 	return n
 }
 
-func enrichSubmission(req SubmitSessionContractRequest) (enrichedSubmission, string, string, error) {
+func enrichSubmission(req SubmitSessionContractRequest, requireOwner bool) (enrichedSubmission, string, string, error) {
 	if containsForbiddenFields(req.Answers) {
 		return enrichedSubmission{}, "INVALID_REQUEST", "answers contain forbidden grading metadata", fmt.Errorf("forbidden answer fields")
 	}
@@ -1318,7 +1337,7 @@ func enrichSubmission(req SubmitSessionContractRequest) (enrichedSubmission, str
 	if strings.TrimSpace(session.ExamID) == "" || session.ExamID != req.ExamID {
 		return enrichedSubmission{}, "INVALID_REQUEST", "sessionId does not match examId", fmt.Errorf("session exam mismatch")
 	}
-	if session.UserID != "" && session.UserID != req.UserID {
+	if (requireOwner || session.UserID != "") && session.UserID != req.UserID {
 		return enrichedSubmission{}, "INVALID_REQUEST", "session bound to different user", fmt.Errorf("session user mismatch")
 	}
 	if session.ExpiresAt > 0 && time.Now().Unix() > session.ExpiresAt {
@@ -1358,11 +1377,12 @@ func enrichSubmission(req SubmitSessionContractRequest) (enrichedSubmission, str
 	}
 
 	return enrichedSubmission{
-		SessionID: req.SessionID,
-		ExamID:    req.ExamID,
-		UserID:    req.UserID,
-		Answers:   req.Answers,
-		Bundle:    bundle,
+		NextAttempt: session.Attempts + 1,
+		SessionID:   req.SessionID,
+		ExamID:      req.ExamID,
+		UserID:      req.UserID,
+		Answers:     req.Answers,
+		Bundle:      bundle,
 	}, "", "", nil
 }
 
@@ -1378,10 +1398,10 @@ func shouldUseLLMGrading(key gradingKey, provided bool) bool {
 	}
 }
 
-func gradeWithLLM(ctx context.Context, answer interface{}, key gradingKey) (float64, string, bool) {
+func gradeWithLLM(ctx context.Context, answer interface{}, key gradingKey) (float64, string, error) {
 	answerText := strings.TrimSpace(valueToString(answer))
 	if answerText == "" {
-		return 0, "", false
+		return 0, "", invalidProviderResponse()
 	}
 	if len(answerText) > maxLLMGradingInputChars {
 		answerText = answerText[:maxLLMGradingInputChars]
@@ -1390,10 +1410,6 @@ func gradeWithLLM(ctx context.Context, answer interface{}, key gradingKey) (floa
 	cfg, ok := configs.GetDeepseekConfig("/submit-session")
 	if !ok {
 		cfg, _ = configs.GetDeepseekConfig(generateExamContractEndpoint)
-	}
-	client, err := getLLMClientByConfig(cfg)
-	if err != nil {
-		return 0, "", false
 	}
 
 	promptText := fmt.Sprintf(`Grade this answer and return strict JSON only.
@@ -1409,7 +1425,7 @@ AnswerKey: %v
 StudentAnswer: %s`,
 		key.Points, key.Type, key.Rubric, key.ModelAnswer, key.AnswerKey, answerText)
 
-	raw, err := callLLMWithTimeout(ctx, client, "/submit-session", map[string]interface{}{
+	raw, err := queuedConfiguredCall(ctx, "/submit-session", map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": 0.1,
 		"max_tokens":  300,
@@ -1421,118 +1437,19 @@ StudentAnswer: %s`,
 		},
 	})
 	if err != nil {
-		return 0, "", false
+		return 0, "", err
 	}
 
 	var out gradingOutput
 	if err := json.Unmarshal([]byte(utils.CleanJSONResponse(raw)), &out); err != nil {
-		return 0, "", false
+		return 0, "", invalidProviderResponse()
 	}
 	out.Feedback = strings.TrimSpace(out.Feedback)
 	if out.Feedback == "" {
-		return 0, "", false
+		return 0, "", invalidProviderResponse()
 	}
 	out.Score = clampToRange(out.Score, 0, key.Points)
-	return out.Score, out.Feedback, true
-}
-
-func persistExamResult(enriched enrichedSubmission, resp SubmitSessionContractResponse) error {
-	sessionRaw, err := retrieveRequiredKey("session:exam:" + enriched.SessionID)
-	if err != nil {
-		return err
-	}
-	var session sessionExamMap
-	if err := json.Unmarshal(sessionRaw, &session); err != nil {
-		return err
-	}
-	attempt := session.Attempts + 1
-
-	resultPayload, _ := json.Marshal(resp)
-	if err := secretStore.StoreWithTTL(fmt.Sprintf("exam:result:%s:%d", enriched.SessionID, attempt), resultPayload, examBundleTTLSeconds); err != nil {
-		return err
-	}
-	if err := secretStore.StoreWithTTL("exam:latest_result:"+enriched.SessionID, resultPayload, examBundleTTLSeconds); err != nil {
-		return err
-	}
-
-	eventPayload, _ := json.Marshal(map[string]interface{}{
-		"sessionId": enriched.SessionID,
-		"examId":    enriched.ExamID,
-		"userId":    enriched.UserID,
-		"attempt":   attempt,
-		"scoreRaw":  resp.ScoreRaw,
-		"scoreMax":  resp.ScoreMax,
-		"scorePct":  resp.ScorePct,
-		"ts":        time.Now().Unix(),
-	})
-	return secretStore.StoreWithTTL(fmt.Sprintf("exam:score_event:%s:%d", enriched.SessionID, attempt), eventPayload, examBundleTTLSeconds)
-}
-
-func persistUserRollup(userID string, resp SubmitSessionContractResponse) error {
-	if strings.TrimSpace(userID) == "" {
-		return nil
-	}
-	rollupKey := "progress:rollup:user:" + userID
-	var rollup struct {
-		UserID       string  `json:"userId"`
-		Attempts     int     `json:"attempts"`
-		AveragePct   float64 `json:"averagePct"`
-		LastScorePct float64 `json:"lastScorePct"`
-		LastExamID   string  `json:"lastExamId"`
-		LastUpdated  int64   `json:"lastUpdated"`
-	}
-	if raw, err := retrieveOptionalKey(rollupKey); err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &rollup)
-	}
-	if rollup.UserID == "" {
-		rollup.UserID = userID
-	}
-	rollup.Attempts++
-	if rollup.Attempts == 1 {
-		rollup.AveragePct = resp.ScorePct
-	} else {
-		rollup.AveragePct = ((rollup.AveragePct * float64(rollup.Attempts-1)) + resp.ScorePct) / float64(rollup.Attempts)
-	}
-	rollup.AveragePct = round2(rollup.AveragePct)
-	rollup.LastScorePct = round2(resp.ScorePct)
-	rollup.LastExamID = resp.ExamID
-	rollup.LastUpdated = time.Now().Unix()
-	payload, _ := json.Marshal(rollup)
-	return secretStore.StoreWithTTL(rollupKey, payload, examBundleTTLSeconds)
-}
-
-func updateSessionAttempt(sessionID, userID, examID string) error {
-	sessionRaw, err := retrieveRequiredKey("session:exam:" + sessionID)
-	if err != nil {
-		return err
-	}
-	var session sessionExamMap
-	if err := json.Unmarshal(sessionRaw, &session); err != nil {
-		return err
-	}
-	session.Attempts++
-	if session.UserID == "" {
-		session.UserID = userID
-	}
-	if session.ExamID == "" {
-		session.ExamID = examID
-	}
-	if session.AttemptCap <= 0 {
-		session.AttemptCap = examAttemptCap()
-	}
-	payload, _ := json.Marshal(session)
-	return secretStore.StoreWithTTL("session:exam:"+sessionID, payload, examBundleTTLSeconds)
-}
-
-func retrieveOptionalKey(key string) ([]byte, error) {
-	exists, err := secretStore.Check(key)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, nil
-	}
-	return secretStore.Retrieve(key)
+	return out.Score, out.Feedback, nil
 }
 
 func containsForbiddenFields(v interface{}) bool {
@@ -1622,7 +1539,7 @@ func writeExamContractErrorByCode(w http.ResponseWriter, code string, message st
 		writeExamContractError(w, http.StatusConflict, code, message)
 	case "GRADING_BUNDLE_CORRUPT":
 		writeExamContractError(w, http.StatusInternalServerError, code, message)
-	case "LLM_INVALID_OUTPUT":
+	case "LLM_INVALID_OUTPUT", "GRADING_PENDING":
 		writeExamContractError(w, http.StatusBadGateway, code, message)
 	default:
 		writeExamContractError(w, http.StatusInternalServerError, "INTERNAL_ERROR", message)
