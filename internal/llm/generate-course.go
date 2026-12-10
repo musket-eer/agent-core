@@ -2,7 +2,6 @@ package llm
 
 import (
 	"agent-core/internal/cache"
-	"agent-core/internal/llm/configs"
 	"agent-core/internal/llm/utils"
 	"agent-core/internal/prompt"
 	"encoding/json"
@@ -88,7 +87,6 @@ func GenerateCourseHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	log.Printf("[GenerateCourseHandler] Parsed request for course: %s", req.Course.Title)
 
 	systemPrompt, err := prompt.GetPrompt("courseGenerationPrompt")
 	if err != nil {
@@ -109,57 +107,35 @@ func GenerateCourseHandler(w http.ResponseWriter, r *http.Request) {
 		{Role: "user", Content: string(userMessageJson)},
 	}
 
-	cfg, ok := configs.GetDeepseekConfig("/generate-course")
-	if !ok {
-		log.Printf("[GenerateCourseHandler] No config found for /generate-course")
-		utils.WriteJSONError(w, "No config found", http.StatusInternalServerError)
-		return
-	}
-
-	// Embedding for cache key
+	// Include the endpoint and prompt in the cache identity.
 	combinedBytes, _ := json.Marshal(fullMessages)
 
 	// Check cache
-	payloadStr := string(combinedBytes)
+	payloadStr := learnerCacheKey(r.Context(), "/generate-course:"+r.Header.Get("Idempotency-Key")+":"+string(combinedBytes))
 	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
-		log.Printf("[GenerateCourseHandler] Cache hit for course generation")
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(cached))
-		return
+	for {
+		if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(cached)
+			return
+		}
+		leader, release := beginQueuedRequest(r.Context(), payloadStr)
+		if leader {
+			defer release()
+			// A completed request may have populated the cache while we acquired the slot.
+			if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(cached)
+				return
+			}
+			break
+		}
+		if r.Context().Err() != nil {
+			return
+		}
 	}
 	log.Printf("[GenerateCourseHandler] Cache miss, calling LLM")
-	// Final prompt
-	finalPrompt := systemPrompt + "\n" + string(combinedBytes)
-	payload := map[string]interface{}{
-		"model":       cfg.ModelId,
-		"input":       map[string]string{"prompt": finalPrompt},
-		"temperature": cfg.Temperature,
-		"max_tokens":  cfg.MaxTokens,
-	}
-
-	endpoint := "/generate-course"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		log.Printf("[GenerateCourseHandler] No config found for endpoint: %s", endpoint)
-		utils.WriteJSONError(w, "no config found for endpoint: "+endpoint, http.StatusInternalServerError)
-		return
-	}
-
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general" // fallback
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		log.Printf("[GenerateCourseHandler] Failed to get client %s: %v", clientName, err)
-		utils.WriteJSONError(w, "failed to get client "+clientName, http.StatusInternalServerError)
-		return
-	}
-	log.Printf("[GenerateCourseHandler] Calling LLM client: %s", clientName)
-
-	response, err := client.Call(endpoint, payload)
+	response, err := queuedModelCall(r.Context(), "/generate-course", fullMessages)
 	if err != nil {
 		log.Printf("[GenerateCourseHandler] LLM call failed: %v", err)
 		utils.WriteJSONError(w, "LLM call failed", http.StatusInternalServerError)
@@ -176,38 +152,51 @@ func GenerateCourseHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "LLM response unmarshal failed", http.StatusBadRequest)
 		return
 	}
-	log.Printf("[GenerateCourseHandler] Successfully parsed course: %s with %d units", raw.Title, len(raw.Units))
+	outline := CourseGraphCourse{
+		Title: raw.Title, Description: raw.Description, ReferenceBooks: raw.ReferenceBooks,
+		Objectives: req.Course.LearningObjectives, PriorKnowledge: req.Course.PriorKnowledge,
+		DifficultyLevel: req.Course.Difficulty, WeeklyHours: req.Course.WeeklyHours,
+	}
+	for _, unit := range raw.Units {
+		outline.Units = append(outline.Units, CourseGraphUnit{
+			Title: unit.Title, Objective: unit.Objective, Assessment: unit.Assessment,
+		})
+	}
+	if err := validateCourseOutline(outline); err != nil {
+		log.Printf("[GenerateCourseHandler] Invalid outline: %v", err)
+		utils.WriteJSONError(w, "Invalid generated course outline", http.StatusBadGateway)
+		return
+	}
 
 	// Enrich into full structure
 	now := time.Now().Format(time.RFC3339)
 	courseID := uuid.New().String()
 
 	var enrichedUnits []CourseUnit
-	for _, u := range raw.Units {
-		log.Printf("Enriched Unit Title: %s", u.Title)
+	for i, unit := range outline.Units {
 		enrichedUnits = append(enrichedUnits, CourseUnit{
 			ID:          uuid.New().String(),
-			Title:       u.Title,
-			Description: u.Description,
-			Objective:   u.Objective,
-			Assessment:  u.Assessment,
+			Title:       unit.Title,
+			Description: raw.Units[i].Description,
+			Objective:   unit.Objective,
+			Assessment:  unit.Assessment,
 		})
 	}
 
 	parsed := CourseResponse{
 		ID:                 courseID,
-		Title:              raw.Title,
-		Description:        raw.Description,
-		Difficulty:         req.Course.Difficulty,
-		WeeklyHours:        req.Course.WeeklyHours,
-		PriorKnowledge:     req.Course.PriorKnowledge,
+		Title:              outline.Title,
+		Description:        outline.Description,
+		Difficulty:         outline.DifficultyLevel,
+		WeeklyHours:        outline.WeeklyHours,
+		PriorKnowledge:     outline.PriorKnowledge,
 		Units:              enrichedUnits,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 		Progress:           0,
 		CurrentLessonIndex: 0,
 		Lessons:            len(enrichedUnits),
-		ReferenceBooks:     raw.ReferenceBooks,
+		ReferenceBooks:     outline.ReferenceBooks,
 	}
 
 	finalBytes, err := json.Marshal(parsed)

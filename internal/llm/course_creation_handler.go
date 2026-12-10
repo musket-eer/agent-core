@@ -27,22 +27,10 @@ func CourseCreationChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Backward-compatible escape hatch:
-	// if a caller sends the newer one-shot payload to the legacy chat route,
-	// treat it as immediate course generation instead of forcing dialogue.
+	// The legacy route still accepts the current one-shot request body.
 	var oneShotReq OneShotCourseCreationRequest
 	if err := json.Unmarshal(bodyBytes, &oneShotReq); err == nil && strings.TrimSpace(oneShotReq.Prompt) != "" {
-		course, genErr := generateOneShotCourse(r.Context(), oneShotReq)
-		if genErr != nil {
-			log.Printf("[CourseCreationChatHandler] Failed one-shot generation via chat route: %v", genErr)
-			utils.WriteJSONError(w, "Failed to generate course", http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(OneShotCourseCreationResponse{Course: course}); err != nil {
-			log.Printf("[CourseCreationChatHandler] Failed to encode one-shot response: %v", err)
-		}
+		writeOneShotCourse(w, r, oneShotReq)
 		return
 	}
 
@@ -85,10 +73,8 @@ func CourseCreationChatHandler(w http.ResponseWriter, r *http.Request) {
 		req.ChatHistory = req.ChatHistory[len(req.ChatHistory)-10:]
 	}
 
-	log.Printf("[CourseCreationChatHandler] Step: %s, User: %s", req.CurrentStep, req.UserID)
-
 	// Call LLM with course creation prompt
-	response := handleLLMRequest(w, req, "courseCreationPrompt", "/course-creation/chat")
+	response := handleLLMRequest(w, r, req, "courseCreationPrompt", "/course-creation/chat")
 	if response == nil {
 		return
 	}

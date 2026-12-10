@@ -73,3 +73,8 @@ type V2SessionInfo struct {
 	StartTime     int64  `json:"startTime"`
 	MessageCount  int    `json:"messageCount"`
 }
+
+// Base returns the context envelope of a V2 request.
+func (r *V2BaseRequest) Base() *V2BaseRequest {
+	return r
+}

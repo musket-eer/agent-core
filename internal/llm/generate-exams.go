@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"time"
 
-	"agent-core/internal/llm/configs"
-	"github.com/google/uuid"
-	"agent-core/internal/llm/utils"
 	"agent-core/internal/cache"
+	"agent-core/internal/llm/configs"
+	"agent-core/internal/llm/utils"
+	"github.com/google/uuid"
 )
 
 // Add another type or data for examiner instructions
@@ -56,7 +56,7 @@ func GenerateExamsHandler(w http.ResponseWriter, r *http.Request) {
 	cachePayload, _ := json.Marshal(req.Messages)
 	payloadStr := string(cachePayload)
 	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+	if cached, found, _ := cacheInstance.CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); found {
 		log.Printf("[GenerateExamsHandler] Cache hit for exam generation")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(cached))
@@ -87,27 +87,7 @@ Respond with pure JSON — no extra text.`,
 	}
 
 	endpoint := "/generate-exams"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		log.Printf("[GenerateExamsHandler] No config found for endpoint: %s", endpoint)
-		utils.WriteJSONError(w, "no config found for endpoint: "+endpoint, http.StatusInternalServerError)
-		return
-	}
-
-		clientName := config.ClientName
-		if clientName == "" {
-			clientName = "general" // fallback
-		}
-
-		client, err := GetLLMClient(clientName)
-		if err != nil {
-			log.Printf("[GenerateExamsHandler] Failed to get client %s: %v", clientName, err)
-			utils.WriteJSONError(w, "failed to get client "+clientName+": "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		log.Printf("[GenerateExamsHandler] Calling LLM client: %s", clientName)
-
-		rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		log.Printf("[GenerateExamsHandler] LLM call failed: %v", err)
 		utils.WriteJSONError(w, "Failed to generate exams", http.StatusInternalServerError)
@@ -142,15 +122,15 @@ Respond with pure JSON — no extra text.`,
 	}
 
 	final := map[string]interface{}{
-		"id":         uuid.New().String(),
-		"questions":  questions,
-		"createdAt":  time.Now().Format(time.RFC3339),
-		"updatedAt":  time.Now().Format(time.RFC3339),
+		"id":        uuid.New().String(),
+		"questions": questions,
+		"createdAt": time.Now().Format(time.RFC3339),
+		"updatedAt": time.Now().Format(time.RFC3339),
 	}
 
 	finalBytes, _ := json.Marshal(final)
 	// Store response in cache
-	_ = cache.Get().CacheByPayload(payloadStr, finalBytes)
+	_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	log.Printf("[GenerateExamsHandler] Successfully generated exam with %d questions, cached response", len(questions))
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(finalBytes)

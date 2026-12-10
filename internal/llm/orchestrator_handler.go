@@ -26,10 +26,8 @@ func OrchestratorHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[OrchestratorHandler] Processing message for user %s: %s", req.UserID, req.Message)
-
 	// Call LLM to get orchestrator response
-	response := handleLLMRequest(w, req, "orchestratorPrompt", "/ai/orchestrator")
+	response := handleLLMRequest(w, r, req, "orchestratorPrompt", "/ai/orchestrator")
 	if response == nil {
 		return
 	}

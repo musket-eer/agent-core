@@ -1,0 +1,5 @@
+.env
+.env.*
+.git
+api.log
+curl_test_log_*.txt

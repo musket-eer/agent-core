@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"agent-core/internal/cache"
-	"agent-core/internal/llm/configs"
 	"agent-core/internal/llm/utils"
 	"agent-core/internal/prompt"
 )
@@ -30,9 +29,9 @@ func DashboardInsightsHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Prepare cache key
 	cachePayload, _ := json.Marshal(req)
-	payloadStr := string(cachePayload)
+	payloadStr := "/dashboard/insights:" + string(cachePayload)
 	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+	if cached, found, _ := cacheInstance.CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); found {
 		log.Printf("[DashboardInsightsHandler] Cache hit")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(cached)
@@ -57,25 +56,7 @@ func DashboardInsightsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	endpoint := "/dashboard/insights"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		config, _ = configs.GetDeepseekConfig("/chat")
-	}
-
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		log.Printf("[DashboardInsightsHandler] Failed to get client %s: %v", clientName, err)
-		utils.WriteJSONError(w, "failed to get client "+clientName+": "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	log.Printf("[DashboardInsightsHandler] Calling LLM client: %s", clientName)
-
-	rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		log.Printf("[DashboardInsightsHandler] LLM call failed: %v", err)
 		utils.WriteJSONError(w, "Failed to generate insights", http.StatusInternalServerError)
@@ -102,7 +83,7 @@ func DashboardInsightsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	finalBytes, _ := json.Marshal(response)
-	_ = cache.Get().CacheByPayload(payloadStr, finalBytes)
+	_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	log.Printf("[DashboardInsightsHandler] Successfully generated insights, cached response")
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(finalBytes)
@@ -124,9 +105,9 @@ func DashboardRecommendationsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cachePayload, _ := json.Marshal(req)
-	payloadStr := string(cachePayload)
+	payloadStr := "/dashboard/recommendations:" + string(cachePayload)
 	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+	if cached, found, _ := cacheInstance.CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); found {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(cached)
 		return
@@ -147,23 +128,7 @@ func DashboardRecommendationsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	endpoint := "/dashboard/recommendations"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		config, _ = configs.GetDeepseekConfig("/chat")
-	}
-
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		utils.WriteJSONError(w, "failed to get client", http.StatusInternalServerError)
-		return
-	}
-
-	rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		utils.WriteJSONError(w, "Failed to generate recommendations", http.StatusInternalServerError)
 		return
@@ -177,7 +142,7 @@ func DashboardRecommendationsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	finalBytes, _ := json.Marshal(response)
-	_ = cache.Get().CacheByPayload(payloadStr, finalBytes)
+	_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(finalBytes)
 }
@@ -198,9 +163,9 @@ func DashboardAnalyzeProgressHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cachePayload, _ := json.Marshal(req)
-	payloadStr := string(cachePayload)
+	payloadStr := "/dashboard/analyze-progress:" + string(cachePayload)
 	cacheInstance := cache.Get()
-	if cached, found, _ := cacheInstance.CheckByPayload(payloadStr); found {
+	if cached, found, _ := cacheInstance.CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); found {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(cached)
 		return
@@ -221,23 +186,7 @@ func DashboardAnalyzeProgressHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	endpoint := "/dashboard/analyze-progress"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		config, _ = configs.GetDeepseekConfig("/chat")
-	}
-
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		utils.WriteJSONError(w, "failed to get client", http.StatusInternalServerError)
-		return
-	}
-
-	rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		utils.WriteJSONError(w, "Failed to analyze progress", http.StatusInternalServerError)
 		return
@@ -257,7 +206,7 @@ func DashboardAnalyzeProgressHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	finalBytes, _ := json.Marshal(response)
-	_ = cache.Get().CacheByPayload(payloadStr, finalBytes)
+	_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(finalBytes)
 }
@@ -292,23 +241,7 @@ func DashboardChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	endpoint := "/dashboard/chat"
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		config, _ = configs.GetDeepseekConfig("/chat")
-	}
-
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "chat"
-	}
-
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		utils.WriteJSONError(w, "failed to get client", http.StatusInternalServerError)
-		return
-	}
-
-	rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		utils.WriteJSONError(w, "Failed to generate chat response", http.StatusInternalServerError)
 		return

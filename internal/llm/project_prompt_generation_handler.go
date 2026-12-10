@@ -690,15 +690,6 @@ func generateProjectPromptText(ctx context.Context, packet compiledProjectPrompt
 		return "", "", fmt.Errorf("no config found for endpoint: %s", generateProjectPromptEndpoint)
 	}
 
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		return "", config.ModelId, err
-	}
-
 	messages, err := buildPromptGenerationMessages(packet)
 	if err != nil {
 		return "", config.ModelId, err
@@ -709,9 +700,7 @@ func generateProjectPromptText(ctx context.Context, packet compiledProjectPrompt
 		"messages": messages,
 	}
 
-	rawResponse, err := getLLMCallQueue().submit(ctx, func() (string, error) {
-		return client.Call(generateProjectPromptEndpoint, payload)
-	})
+	rawResponse, err := queuedConfiguredCall(ctx, generateProjectPromptEndpoint, payload)
 	if err != nil {
 		return "", config.ModelId, err
 	}

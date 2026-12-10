@@ -1,17 +1,4 @@
-// here we will implement the wrapper to a semantic cache service eg. pgvector
-// TODO:-  implement a service that receives a request and check for semantically similar requests,
-//
-//	Must query the cache and immediately return, or else pass request to llm and store response
-//	in cache using embedding: response -> embedding -> store in cache
-//	returns response to caller
 package cache
-
-// TODO: Implement cache service wrapper
-// Stays in the middle of a request that has passed the rate limit test, receives and checks
-// the request for semantic similarity with existing requests in the cache.
-// If a similar request is found, returns the cached response, else passes the request to llm
-// and stores the response in the cache using embedding.
-// THis will essentially wrap our llm service and add semantic caching to it.
 
 import (
 	"container/list"
@@ -101,19 +88,15 @@ func (c *Cache) CheckByPayload(payload string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 
-	hit, err := c.Upstash.Check(hash)
-	if hit && err == nil {
-		resp, err := c.Upstash.Retrieve(hash)
-		if err == nil {
-			c.setMem(hash, string(resp))
-			return resp, true, nil
-		}
+	response, err := c.Upstash.Retrieve(hash)
+	if err != nil || response == nil {
 		return nil, false, err
 	}
-	return nil, false, err
+	c.setMem(hash, string(response))
+	return response, true, nil
 }
 
-// CacheByPayload stores the response for a payload hash in both Supabase and memory
+// CacheByPayload stores the response for a payload hash in Upstash and memory
 func (c *Cache) CacheByPayload(payload string, response []byte) error {
 	hash := HashPayload(payload)
 
@@ -237,4 +220,15 @@ func getenvDuration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return time.Duration(v) * time.Second
+}
+
+// CheckMemoryByPayload looks up a response without sending data to Redis.
+func (c *Cache) CheckMemoryByPayload(payload string) ([]byte, bool) {
+	response, found := c.getMem(HashPayload(payload))
+	return []byte(response), found
+}
+
+// CacheMemoryByPayload stores a response only for the lifetime of this process.
+func (c *Cache) CacheMemoryByPayload(payload string, response []byte) {
+	c.setMem(HashPayload(payload), string(response))
 }

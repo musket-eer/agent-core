@@ -44,12 +44,15 @@ type V2TasksPrioritizeRequest struct {
 
 // V2TaskInput - Task to be prioritized
 type V2TaskInput struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	DueDate     string `json:"dueDate,omitempty"`
-	Urgency     string `json:"urgency,omitempty"`
-	Importance  string `json:"importance,omitempty"`
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	Description   string   `json:"description,omitempty"`
+	DueDate       string   `json:"dueDate,omitempty"`
+	Urgency       string   `json:"urgency,omitempty"`
+	Importance    string   `json:"importance,omitempty"`
+	EstimatedTime int      `json:"estimatedTime,omitempty"`
+	LearningGoal  string   `json:"learningGoal,omitempty"`
+	Dependencies  []string `json:"dependencies,omitempty"`
 }
 
 // V2TasksPrioritizeResponse - Prioritized tasks with reasoning

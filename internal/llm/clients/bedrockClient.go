@@ -74,7 +74,6 @@ func (c *BedrockClient) Call(endpoint string, params map[string]interface{}) (st
 	for k, v := range cfg.OtherParams {
 		payload[k] = v
 	}
-	log.Printf("[BedrockClient.Call] Built payload: %v", payload)
 
 	body, err := json.Marshal(payload)
 	if err != nil {

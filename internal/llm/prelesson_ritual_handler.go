@@ -81,13 +81,13 @@ type GeneratePrelessonRitualRequest struct {
 }
 
 type PrelessonRitualResponse struct {
-	RitualID             string              `json:"ritualId"`
-	LessonType           string              `json:"lessonType"`
-	Title                string              `json:"title"`
-	Subtitle             string              `json:"subtitle"`
-	EstimatedDurationSec int                 `json:"estimatedDurationSec"`
-	Steps                []PrelessonStep     `json:"steps"`
-	ClosingCue           string              `json:"closingCue"`
+	RitualID             string          `json:"ritualId"`
+	LessonType           string          `json:"lessonType"`
+	Title                string          `json:"title"`
+	Subtitle             string          `json:"subtitle"`
+	EstimatedDurationSec int             `json:"estimatedDurationSec"`
+	Steps                []PrelessonStep `json:"steps"`
+	ClosingCue           string          `json:"closingCue"`
 }
 
 type PrelessonStep struct {
@@ -116,7 +116,7 @@ func GeneratePrelessonRitualHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := generatePrelessonRitual(context.Background(), req)
+	resp, err := generatePrelessonRitual(r.Context(), req)
 	if err != nil {
 		writeExamContractError(w, http.StatusBadGateway, "INTERNAL_ERROR", "failed to generate prelesson ritual")
 		return
@@ -146,14 +146,10 @@ func generatePrelessonRitual(ctx context.Context, req GeneratePrelessonRitualReq
 	if !ok {
 		return PrelessonRitualResponse{}, fmt.Errorf("missing config")
 	}
-	client, err := getLLMClientByConfig(cfg)
-	if err != nil {
-		return PrelessonRitualResponse{}, err
-	}
 
 	systemPrompt := loadPrelessonRitualPrompt()
 	userPrompt := buildPrelessonRitualPrompt(req)
-	raw, err := callLLMWithTimeout(ctx, client, generatePrelessonRitualEndpoint, map[string]interface{}{
+	raw, err := queuedConfiguredCall(ctx, generatePrelessonRitualEndpoint, map[string]interface{}{
 		"model":       cfg.ModelId,
 		"temperature": cfg.Temperature,
 		"max_tokens":  cfg.MaxTokens,

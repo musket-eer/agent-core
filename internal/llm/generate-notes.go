@@ -64,7 +64,6 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Failed to read request body", http.StatusBadRequest)
 		return
 	}
-	log.Printf("[GenerateNotesHandler] Raw body: %s", string(rawBodyBytes))
 	// Need to decode again since we've read the body
 	err = json.Unmarshal(rawBodyBytes, &notesReq)
 	if err != nil {
@@ -109,11 +108,10 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 			"prompt": promptStr,
 		},
 	}
-	log.Printf("[GenerateNotesHandler] Built payload for LLM: %+v", payload)
 
 	// Stringify the payload for hashing
 	payloadStr := string(userMessageBytes)
-	resp, hit, err := cache.Get().CheckByPayload(payloadStr)
+	resp, hit, err := cache.Get().CheckByPayload(learnerCacheKey(r.Context(), payloadStr))
 	if err != nil {
 		log.Printf("[GenerateNotesHandler] Cache error: %v", err)
 		utils.WriteJSONError(w, "Cache error: "+err.Error(), http.StatusInternalServerError)
@@ -127,37 +125,12 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[GenerateNotesHandler] Cache miss for payload")
 	endpoint := "/generate-notes"
-	// Commented out Deepseek client selection for Gemini test
-	config, ok := configs.GetDeepseekConfig(endpoint)
-	if !ok {
-		utils.WriteJSONError(w, "no config found for endpoint: "+endpoint, http.StatusInternalServerError)
-		return
-	}
-	clientName := config.ClientName
-	if clientName == "" {
-		clientName = "general" // fallback
-	}
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		utils.WriteJSONError(w, "failed to get client "+clientName+": "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	// Use Gemini client directly for testing
-	// client, err = GetLLMClient("deepseek")
-	// if err != nil {
-	// 	log.Printf("[GenerateNotesHandler] Failed to get Gemini client: %v", err)
-	// 	utils.WriteJSONError(w, "Failed to get Gemini client", http.StatusInternalServerError)
-	// 	return
-	// }
-	log.Printf("[GenerateNotesHandler] Calling Gemini client...")
-	rawResponse, err := client.Call(endpoint, payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		log.Printf("[GenerateNotesHandler] Failed to generate notes: %v", err)
 		utils.WriteJSONError(w, "Failed to generate notes", http.StatusInternalServerError)
 		return
 	}
-	log.Printf("[GenerateNotesHandler] Raw LLM response: %s", rawResponse)
 	cleaned := strings.TrimSpace(rawResponse)
 	if strings.HasPrefix(cleaned, "```markdown") {
 		cleaned = strings.TrimPrefix(cleaned, "```markdown")
@@ -182,9 +155,8 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Failed to serialize notes", http.StatusInternalServerError)
 		return
 	}
-	log.Printf("[GenerateNotesHandler] Final notes response: %s", string(finalBytes))
 	// Store response in cache with payload hash as key (stringified payload, stringified response)
-	cacheErr := cache.Get().CacheByPayload(payloadStr, finalBytes)
+	cacheErr := cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	if cacheErr != nil {
 		log.Printf("[GenerateNotesHandler] Failed to cache response: %v", cacheErr)
 	}

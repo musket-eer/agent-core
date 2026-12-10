@@ -30,10 +30,8 @@ func GenerateProjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[GenerateProjectHandler] Generating project: %s", req.Project.Title)
-
 	// Call LLM with project generation prompt
-	response := handleLLMRequest(w, req, "generateProjectPrompt", "/generate-project")
+	response := handleLLMRequest(w, r, req, "generateProjectPrompt", "/generate-project")
 	if response == nil {
 		return
 	}
@@ -99,7 +97,7 @@ func MilestoneToTasksHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[MilestoneToTasksHandler] Generating tasks for milestone: %s", req.Milestone.Title)
 
 	// Call LLM with milestone-to-tasks prompt
-	response := handleLLMRequest(w, req, "milestoneToTasksPrompt", "/ai/projects/milestone-to-tasks")
+	response := handleLLMRequest(w, r, req, "milestoneToTasksPrompt", "/ai/projects/milestone-to-tasks")
 	if response == nil {
 		return
 	}

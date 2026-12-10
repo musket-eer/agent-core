@@ -4,8 +4,10 @@ package llm
 
 import (
 	"agent-core/internal/llm/v2/handlers"
+	"agent-core/internal/llm/v2/types"
 	"log"
 	"net/http"
+	"strings"
 )
 
 // RegisterHandlers returns a ServeMux with all Bedrock endpoints mapped.
@@ -21,8 +23,9 @@ func logRequest(endpoint string, handler http.HandlerFunc) http.HandlerFunc {
 		default:
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Provider-Connection-Version, X-Learning-Operation-ID")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Operation-ID, X-Learning-Receipt, X-Lesson-Cache")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -32,141 +35,154 @@ func logRequest(endpoint string, handler http.HandlerFunc) http.HandlerFunc {
 }
 
 func RegisterHandlers() http.Handler {
+	return registerHandlers(newProviderService())
+}
+
+func registerHandlers(providers *providerService) http.Handler {
 	mux := http.NewServeMux()
+	handle := func(path string, handler http.HandlerFunc) {
+		if !strings.HasPrefix(path, "/v2/feature-flags") {
+			handler = providers.requireLearner(handler)
+		}
+		mux.HandleFunc(path, logRequest(path, handler))
+	}
+	handle("/ai/provider", providers.providerHandler)
+	handle("/learning/effects", learningEffectsHandler)
 
 	// Existing endpoints
-	mux.HandleFunc("/generate-lesson", logRequest("/generate-lesson", GenerateLessonHandler))
-	mux.HandleFunc("/generate-course", logRequest("/generate-course", GenerateCourseHandler))
-	mux.HandleFunc("/generate-exam", logRequest("/generate-exam", GenerateExamHandler))
-	mux.HandleFunc("/exam/generate", logRequest("/exam/generate", GenerateExamHandler))
-	mux.HandleFunc("/mostlearned/generate-exam", logRequest("/mostlearned/generate-exam", GenerateExamHandler))
-	mux.HandleFunc("/course-exams/launch", logRequest("/course-exams/launch", GenerateExamHandler))
-	mux.HandleFunc("/generate-course-exam", logRequest("/generate-course-exam", GenerateExamHandler))
-	mux.HandleFunc("/submit-session", logRequest("/submit-session", SubmitSessionHandler))
-	mux.HandleFunc("/exam/submit-session", logRequest("/exam/submit-session", SubmitSessionHandler))
-	mux.HandleFunc("/mostlearned/submit-session", logRequest("/mostlearned/submit-session", SubmitSessionHandler))
-	mux.HandleFunc("/exam/result", logRequest("/exam/result", GetExamResultHandler))
-	mux.HandleFunc("/exam/progress", logRequest("/exam/progress", GetExamProgressHandler))
-	mux.HandleFunc("/generate-course-graph", logRequest("/generate-course-graph", GenerateCourseGraphHandler))
-	mux.HandleFunc("/generate-lesson-index-plan", logRequest("/generate-lesson-index-plan", GenerateLessonIndexPlanHandler))
-	mux.HandleFunc("/generate-notes", logRequest("/generate-notes", GenerateNotesHandler))
-	mux.HandleFunc("/generate-exams", logRequest("/generate-exams", GenerateExamsHandler))
-	mux.HandleFunc("/generate-prelesson-ritual", logRequest("/generate-prelesson-ritual", GeneratePrelessonRitualHandler))
-	mux.HandleFunc("/generate-resources", logRequest("/generate-resources", GenerateResourcesHandler))
-	mux.HandleFunc("/chat", logRequest("/chat", ChatHandler))
-	mux.HandleFunc("/professor-chat", logRequest("/professor-chat", ProfessorChatHandler))
-	mux.HandleFunc("/librarian-chat", logRequest("/librarian-chat", LibrarianChatHandler))
-	mux.HandleFunc("/examiner-chat", logRequest("/examiner-chat", ExaminerChatHandler))
+	handle("/generate-lesson", GenerateLessonHandler)
+	handle("/generate-course", GenerateCourseHandler)
+	handle("/generate-exam", GenerateExamHandler)
+	handle("/exam/generate", GenerateExamHandler)
+	handle("/mostlearned/generate-exam", GenerateExamHandler)
+	handle("/course-exams/launch", GenerateExamHandler)
+	handle("/generate-course-exam", GenerateExamHandler)
+	handle("/submit-session", SubmitSessionHandler)
+	handle("/exam/submit-session", SubmitSessionHandler)
+	handle("/mostlearned/submit-session", SubmitSessionHandler)
+	handle("/exam/result", GetExamResultHandler)
+	handle("/exam/progress", GetExamProgressHandler)
+	handle("/generate-course-graph", GenerateCourseGraphHandler)
+	handle("/generate-lesson-index-plan", GenerateLessonIndexPlanHandler)
+	handle("/generate-notes", GenerateNotesHandler)
+	handle("/generate-exams", GenerateExamsHandler)
+	handle("/generate-prelesson-ritual", GeneratePrelessonRitualHandler)
+	handle("/generate-resources", GenerateResourcesHandler)
+	handle("/chat", ChatHandler)
+	handle("/professor-chat", ProfessorChatHandler)
+	handle("/librarian-chat", LibrarianChatHandler)
+	handle("/examiner-chat", ExaminerChatHandler)
 
 	// Orchestrator Agent endpoint
-	mux.HandleFunc("/ai/orchestrator", logRequest("/ai/orchestrator", OrchestratorHandler))
+	handle("/ai/orchestrator", OrchestratorHandler)
 
 	// Project Generation endpoint (stateless, aligned with frontend)
-	mux.HandleFunc("/generate-project", logRequest("/generate-project", GenerateProjectHandler))
-	mux.HandleFunc("/api/prompts/generate", logRequest("/api/prompts/generate", GenerateProjectPromptHandler))
-	mux.HandleFunc("/api/prompts/generate-project-prompt", logRequest("/api/prompts/generate-project-prompt", GenerateProjectPromptHandler))
+	handle("/generate-project", GenerateProjectHandler)
+	handle("/api/prompts/generate", GenerateProjectPromptHandler)
+	handle(learningPromptEndpoint, GenerateLearningPromptHandler)
+	handle("/api/prompts/generate-project-prompt", GenerateProjectPromptHandler)
 
 	// Generate Tasks endpoint (for milestone task generation)
-	mux.HandleFunc("/generate-tasks", logRequest("/generate-tasks", GenerateTasksHandler))
+	handle("/generate-tasks", GenerateTasksHandler)
 
 	// Prompt-based course creation compatibility route.
 	// The supported product flows are:
 	// 1. structured form generation via /generate-course
 	// 2. one-shot prompt generation via /course-creation/generate
-	// This older path is kept as an alias for prompt-based generation.
-	mux.HandleFunc("/course-creation/chat", logRequest("/course-creation/chat", CourseCreationGenerateHandler))
-	mux.HandleFunc("/course-creation/generate", logRequest("/course-creation/generate", CourseCreationGenerateHandler))
+	// The legacy chat path also accepts one-shot generation payloads.
+	handle("/course-creation/chat", CourseCreationChatHandler)
+	handle("/course-creation/generate", CourseCreationGenerateHandler)
 
 	// Optional: Milestone task refinement endpoint
-	mux.HandleFunc("/ai/projects/milestone-to-tasks", logRequest("/ai/projects/milestone-to-tasks", MilestoneToTasksHandler))
+	handle("/ai/projects/milestone-to-tasks", MilestoneToTasksHandler)
 
 	// Dashboard Agent endpoints
-	mux.HandleFunc("/dashboard/insights", logRequest("/dashboard/insights", DashboardInsightsHandler))
-	mux.HandleFunc("/dashboard/recommendations", logRequest("/dashboard/recommendations", DashboardRecommendationsHandler))
-	mux.HandleFunc("/dashboard/analyze-progress", logRequest("/dashboard/analyze-progress", DashboardAnalyzeProgressHandler))
-	mux.HandleFunc("/dashboard/chat", logRequest("/dashboard/chat", DashboardChatHandler))
+	handle("/dashboard/insights", DashboardInsightsHandler)
+	handle("/dashboard/recommendations", DashboardRecommendationsHandler)
+	handle("/dashboard/analyze-progress", DashboardAnalyzeProgressHandler)
+	handle("/dashboard/chat", DashboardChatHandler)
 
 	// Course Browse Agent endpoints
-	mux.HandleFunc("/courses/intelligent-search", logRequest("/courses/intelligent-search", CourseIntelligentSearchHandler))
-	mux.HandleFunc("/courses/explain-relevance", logRequest("/courses/explain-relevance", CourseExplainRelevanceHandler))
-	mux.HandleFunc("/courses/compare", logRequest("/courses/compare", CourseCompareHandler))
-	mux.HandleFunc("/courses/suggest-path", logRequest("/courses/suggest-path", CourseSuggestPathHandler))
-	mux.HandleFunc("/courses/chat", logRequest("/courses/chat", CourseChatHandler))
-	mux.HandleFunc("/lessons/animated-knowledge-graph", logRequest("/lessons/animated-knowledge-graph", GenerateAnimatedKnowledgeGraphHandler))
-	mux.HandleFunc("/lessons/animated-slide-content", logRequest("/lessons/animated-slide-content", GenerateAnimatedSlideContentHandler))
-	mux.HandleFunc("/lessons/animated-slide-scene-content", logRequest("/lessons/animated-slide-scene-content", GenerateAnimatedSlideSceneContentHandler))
-	mux.HandleFunc("/animated-video/tree-slide", logRequest("/animated-video/tree-slide", GenerateAnimatedTreeSlideHandler))
-	mux.HandleFunc("/animated-video/node-content", logRequest("/animated-video/node-content", GenerateAnimatedNodeContentHandler))
+	handle("/courses/intelligent-search", CourseIntelligentSearchHandler)
+	handle("/courses/explain-relevance", CourseExplainRelevanceHandler)
+	handle("/courses/compare", CourseCompareHandler)
+	handle("/courses/suggest-path", CourseSuggestPathHandler)
+	handle("/courses/chat", CourseChatHandler)
+	handle("/lessons/animated-knowledge-graph", GenerateAnimatedKnowledgeGraphHandler)
+	handle("/lessons/animated-slide-content", GenerateAnimatedSlideContentHandler)
+	handle("/lessons/animated-slide-scene-content", GenerateAnimatedSlideSceneContentHandler)
+	handle("/animated-video/tree-slide", GenerateAnimatedTreeSlideHandler)
+	handle("/animated-video/node-content", GenerateAnimatedNodeContentHandler)
 
 	// Reflection Agent endpoints
-	mux.HandleFunc("/reflection/generate-prompts", logRequest("/reflection/generate-prompts", ReflectionGeneratePromptsHandler))
-	mux.HandleFunc("/reflection/analyze", logRequest("/reflection/analyze", ReflectionAnalyzeHandler))
-	mux.HandleFunc("/reflection/learning-insights", logRequest("/reflection/learning-insights", ReflectionLearningInsightsHandler))
-	mux.HandleFunc("/reflection/period-summary", logRequest("/reflection/period-summary", ReflectionPeriodSummaryHandler))
-	mux.HandleFunc("/reflection/chat", logRequest("/reflection/chat", ReflectionChatHandler))
-	mux.HandleFunc("/reflection/suggest-exercises", logRequest("/reflection/suggest-exercises", ReflectionSuggestExercisesHandler))
-	mux.HandleFunc("/reflection/generate-task-reflection", logRequest("/reflection/generate-task-reflection", GenerateTaskReflectionHandler))
-	mux.HandleFunc("/reflection/task-prompts", logRequest("/reflection/task-prompts", TaskPromptsHandler))
-	mux.HandleFunc("/reflection/analyze-task", logRequest("/reflection/analyze-task", AnalyzeTaskHandler))
+	handle("/reflection/generate-prompts", ReflectionGeneratePromptsHandler)
+	handle("/reflection/analyze", ReflectionAnalyzeHandler)
+	handle("/reflection/learning-insights", ReflectionLearningInsightsHandler)
+	handle("/reflection/period-summary", ReflectionPeriodSummaryHandler)
+	handle("/reflection/chat", ReflectionChatHandler)
+	handle("/reflection/suggest-exercises", ReflectionSuggestExercisesHandler)
+	handle("/reflection/generate-task-reflection", GenerateTaskReflectionHandler)
+	handle("/reflection/task-prompts", TaskPromptsHandler)
+	handle("/reflection/analyze-task", AnalyzeTaskHandler)
 
 	// Tasks Agent endpoints
-	mux.HandleFunc("/tasks/generate-suggestions", logRequest("/tasks/generate-suggestions", TasksGenerateSuggestionsHandler))
-	mux.HandleFunc("/tasks/prioritize", logRequest("/tasks/prioritize", TasksPrioritizeHandler))
-	mux.HandleFunc("/tasks/break-down", logRequest("/tasks/break-down", TasksBreakDownHandler))
-	mux.HandleFunc("/tasks/productivity-insights", logRequest("/tasks/productivity-insights", TasksProductivityInsightsHandler))
-	mux.HandleFunc("/tasks/generate-schedule", logRequest("/tasks/generate-schedule", TasksGenerateScheduleHandler))
-	mux.HandleFunc("/tasks/chat", logRequest("/tasks/chat", TasksChatHandler))
-	mux.HandleFunc("/tasks/motivation", logRequest("/tasks/motivation", TasksMotivationHandler))
+	handle("/tasks/generate-suggestions", TasksGenerateSuggestionsHandler)
+	handle("/tasks/prioritize", TasksPrioritizeHandler)
+	handle("/tasks/break-down", TasksBreakDownHandler)
+	handle("/tasks/productivity-insights", TasksProductivityInsightsHandler)
+	handle("/tasks/generate-schedule", TasksGenerateScheduleHandler)
+	handle("/tasks/chat", TasksChatHandler)
+	handle("/tasks/motivation", TasksMotivationHandler)
 
 	// Librarian Agent endpoints
-	mux.HandleFunc("/chat-video", logRequest("/chat-video", ChatVideoHandler))
-	mux.HandleFunc("/recommend-videos", logRequest("/recommend-videos", RecommendVideosHandler))
-	mux.HandleFunc("/summarize-video", logRequest("/summarize-video", SummarizeVideoHandler))
-	mux.HandleFunc("/extract-concepts", logRequest("/extract-concepts", ExtractConceptsHandler))
-	mux.HandleFunc("/generate-quiz", logRequest("/generate-quiz", GenerateQuizHandler))
-	mux.HandleFunc("/find-topic", logRequest("/find-topic", FindTopicHandler))
+	handle("/chat-video", ChatVideoHandler)
+	handle("/recommend-videos", RecommendVideosHandler)
+	handle("/summarize-video", SummarizeVideoHandler)
+	handle("/extract-concepts", ExtractConceptsHandler)
+	handle("/generate-quiz", GenerateQuizHandler)
+	handle("/find-topic", FindTopicHandler)
 
 	// Project Assistant Agent endpoints
-	mux.HandleFunc("/projects/chat", logRequest("/projects/chat", ProjectsChatHandler))
-	mux.HandleFunc("/projects/suggestions", logRequest("/projects/suggestions", ProjectsSuggestionsHandler))
-	mux.HandleFunc("/projects/help", logRequest("/projects/help", ProjectsHelpHandler))
-	mux.HandleFunc("/projects/break-down", logRequest("/projects/break-down", ProjectsBreakDownHandler))
-	mux.HandleFunc("/projects/resources", logRequest("/projects/resources", ProjectsResourcesHandler))
+	handle("/projects/chat", ProjectsChatHandler)
+	handle("/projects/suggestions", ProjectsSuggestionsHandler)
+	handle("/projects/help", ProjectsHelpHandler)
+	handle("/projects/break-down", ProjectsBreakDownHandler)
+	handle("/projects/resources", ProjectsResourcesHandler)
 
 	// Project AI Agent endpoints (stateless)
-	mux.HandleFunc("/projects/create", logRequest("/projects/create", ProjectCreatorHandler))
-	mux.HandleFunc("/projects/assist", logRequest("/projects/assist", ProjectAssistantHandler))
-	mux.HandleFunc("/projects/translate-milestones", logRequest("/projects/translate-milestones", MilestoneTranslatorHandler))
+	handle("/projects/create", ProjectCreatorHandler)
+	handle("/projects/assist", ProjectAssistantHandler)
+	handle("/projects/translate-milestones", MilestoneTranslatorHandler)
 
 	// ============================================================================
 	// V2 Endpoints - Memory Architecture Integration
 	// ============================================================================
 
 	// Tasks Agent V2 endpoints
-	mux.HandleFunc("/tasks/v2/generate-suggestions", logRequest("/tasks/v2/generate-suggestions", handlers.TasksGenerateSuggestionsV2Handler))
-	mux.HandleFunc("/tasks/v2/prioritize", logRequest("/tasks/v2/prioritize", handlers.TasksPrioritizeV2Handler))
-	mux.HandleFunc("/tasks/v2/break-down", logRequest("/tasks/v2/break-down", handlers.TasksBreakDownV2Handler))
-	mux.HandleFunc("/tasks/v2/insights", logRequest("/tasks/v2/insights", handlers.TasksInsightsV2Handler))
-	mux.HandleFunc("/tasks/v2/chat", logRequest("/tasks/v2/chat", handlers.TasksChatV2Handler))
+	handle("/tasks/v2/generate-suggestions", v2Handler[types.V2TasksGenerateSuggestionsRequest, types.V2TasksGenerateSuggestionsResponse]("/tasks/v2/generate-suggestions", "tasksSuggestionsPrompt", "Suggest feasible learning tasks and include estimates in minutes.", true))
+	handle("/tasks/v2/prioritize", v2Handler[types.V2TasksPrioritizeRequest, types.V2TasksPrioritizeResponse]("/tasks/v2/prioritize", "tasksPrioritizePrompt", "Rank the supplied tasks using their existing IDs and explain what fits the available time.", false))
+	handle("/tasks/v2/break-down", v2Handler[types.V2TasksBreakDownRequest, types.V2TasksBreakDownResponse]("/tasks/v2/break-down", "tasksBreakDownPrompt", "Break the task into ordered steps with estimates in minutes and dependency IDs.", false))
+	handle("/tasks/v2/insights", v2Handler[types.V2TasksInsightsRequest, types.V2TasksInsightsResponse]("/tasks/v2/insights", "tasksProductivityPrompt", "Identify productivity patterns grounded in the supplied history. Flag missing data.", false))
+	handle("/tasks/v2/chat", v2Handler[types.V2TasksChatRequest, types.V2TasksChatResponse]("/tasks/v2/chat", "tasksChatPrompt", "Answer the latest learner message and suggest actionable next steps.", false))
 
 	// Reflection Agent V2 endpoints
-	mux.HandleFunc("/reflection/v2/generate-questions", logRequest("/reflection/v2/generate-questions", handlers.ReflectionGenerateQuestionsV2Handler))
-	mux.HandleFunc("/reflection/v2/generate-journal", logRequest("/reflection/v2/generate-journal", handlers.ReflectionGenerateJournalV2Handler))
-	mux.HandleFunc("/reflection/v2/insights", logRequest("/reflection/v2/insights", handlers.ReflectionInsightsV2Handler))
-	mux.HandleFunc("/reflection/v2/quick-reflection", logRequest("/reflection/v2/quick-reflection", handlers.ReflectionQuickReflectionV2Handler))
-	mux.HandleFunc("/reflection/v2/chat", logRequest("/reflection/v2/chat", handlers.ReflectionChatV2Handler))
+	handle("/reflection/v2/generate-questions", v2Handler[types.V2ReflectionGenerateQuestionsRequest, types.V2ReflectionGenerateQuestionsResponse]("/reflection/v2/generate-questions", "reflectionPromptsPrompt", "Ask reflection questions suited to the activity and requested depth.", false))
+	handle("/reflection/v2/generate-journal", v2Handler[types.V2ReflectionGenerateJournalRequest, types.V2ReflectionGenerateJournalResponse]("/reflection/v2/generate-journal", "reflectionAnalyzePrompt", "Write a first-person journal entry grounded in the learner responses.", false))
+	handle("/reflection/v2/insights", v2Handler[types.V2ReflectionInsightsRequest, types.V2ReflectionInsightsResponse]("/reflection/v2/insights", "reflectionInsightsPrompt", "Identify patterns, growth areas, and milestones supported by the reflections.", false))
+	handle("/reflection/v2/quick-reflection", v2Handler[types.V2ReflectionQuickReflectionRequest, types.V2ReflectionQuickReflectionResponse]("/reflection/v2/quick-reflection", "taskReflectionPrompt", "Summarize what the learner did, learned, and can try next using their completion data and responses.", false))
+	handle("/reflection/v2/chat", v2Handler[types.V2ReflectionChatRequest, types.V2ReflectionChatResponse]("/reflection/v2/chat", "reflectionChatPrompt", "Answer the latest learner message and suggest relevant follow-up questions.", false))
 
 	// Professor Agent V2 endpoints
-	mux.HandleFunc("/professor/v2/chat", logRequest("/professor/v2/chat", handlers.ProfessorChatV2Handler))
-	mux.HandleFunc("/professor/v2/generate-notes", logRequest("/professor/v2/generate-notes", handlers.ProfessorGenerateNotesV2Handler))
-	mux.HandleFunc("/professor/v2/insights", logRequest("/professor/v2/insights", handlers.ProfessorInsightsV2Handler))
-	mux.HandleFunc("/professor/v2/explain", logRequest("/professor/v2/explain", handlers.ProfessorExplainV2Handler))
-	mux.HandleFunc("/professor/v2/practice-questions", logRequest("/professor/v2/practice-questions", handlers.ProfessorPracticeQuestionsV2Handler))
+	handle("/professor/v2/chat", v2Handler[types.ProfessorChatV2Request, types.ProfessorChatV2Response]("/professor/v2/chat", "professorChatPrompt", "Answer the student in the context of the current lesson.", true))
+	handle("/professor/v2/generate-notes", v2Handler[types.ProfessorGenerateNotesV2Request, types.ProfessorGenerateNotesV2Response]("/professor/v2/generate-notes", "professorNotesPrompt", "Write lesson notes with examples and a compact review section.", true))
+	handle("/professor/v2/insights", v2Handler[types.ProfessorInsightsV2Request, types.ProfessorInsightsV2Response]("/professor/v2/insights", "professorChatPrompt", "Summarize learning patterns supported by the available context and identify evidence gaps.", true))
+	handle("/professor/v2/explain", v2Handler[types.ProfessorExplainV2Request, types.ProfessorExplainV2Response]("/professor/v2/explain", "professorChatPrompt", "Explain the concept at the requested difficulty with a concrete example.", true))
+	handle("/professor/v2/practice-questions", v2Handler[types.ProfessorPracticeQuestionsV2Request, types.ProfessorPracticeQuestionsV2Response]("/professor/v2/practice-questions", "professorChatPrompt", "Write the requested number and type of practice questions with explanations.", true))
 
 	// Feature flags management endpoints
-	mux.HandleFunc("/v2/feature-flags", logRequest("/v2/feature-flags", handlers.FeatureFlagsHandler))
-	mux.HandleFunc("/v2/feature-flags/stats", logRequest("/v2/feature-flags/stats", handlers.FeatureFlagsStatsHandler))
-	mux.HandleFunc("/v2/feature-flags/simulate", logRequest("/v2/feature-flags/simulate", handlers.FeatureFlagsSimulateHandler))
+	handle("/v2/feature-flags", handlers.FeatureFlagsHandler)
+	handle("/v2/feature-flags/stats", handlers.FeatureFlagsStatsHandler)
+	handle("/v2/feature-flags/simulate", handlers.FeatureFlagsSimulateHandler)
 
 	log.Println("[Router] V2 endpoints registered successfully")
 

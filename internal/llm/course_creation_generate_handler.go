@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"agent-core/internal/llm/configs"
+	"agent-core/internal/cache"
 	"agent-core/internal/llm/utils"
 	"agent-core/internal/prompt"
 
@@ -53,6 +53,29 @@ func CourseCreationGenerateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeOneShotCourse(w, r, req)
+}
+
+func writeOneShotCourse(w http.ResponseWriter, r *http.Request, req OneShotCourseCreationRequest) {
+	input, _ := json.Marshal(req)
+	key := learnerCacheKey(r.Context(), courseCreationGenerateEndpoint+":"+r.Header.Get("Idempotency-Key")+":"+string(input))
+	// Acquire before reading the result so concurrent retries share the generated course ID.
+	for {
+		leader, release := beginQueuedRequest(r.Context(), key)
+		if leader {
+			defer release()
+			break
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+	}
+	store := cache.Get()
+	w.Header().Set("Content-Type", "application/json")
+	if saved, found, _ := store.CheckByPayload(key); found {
+		_, _ = w.Write(saved)
+		return
+	}
 	course, err := generateOneShotCourse(r.Context(), req)
 	if err != nil {
 		log.Printf("[CourseCreationGenerateHandler] Failed to generate course: %v", err)
@@ -60,28 +83,17 @@ func CourseCreationGenerateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(OneShotCourseCreationResponse{Course: course}); err != nil {
-		log.Printf("[CourseCreationGenerateHandler] Failed to encode response: %v", err)
+	payload, err := json.Marshal(OneShotCourseCreationResponse{Course: course})
+	if err != nil {
+		utils.WriteJSONError(w, "Could not encode generated course", http.StatusInternalServerError)
+		return
 	}
+	_ = store.CacheByPayload(key, payload)
+	_, _ = w.Write(payload)
 }
 
 func generateOneShotCourse(ctx context.Context, req OneShotCourseCreationRequest) (CourseGraphCourse, error) {
 	systemPrompt, err := prompt.GetPrompt("oneShotCourseCreationPrompt")
-	if err != nil {
-		return CourseGraphCourse{}, err
-	}
-
-	cfg, ok := configs.GetDeepseekConfig(courseCreationGenerateEndpoint)
-	if !ok {
-		return CourseGraphCourse{}, fmt.Errorf("no config found for endpoint: %s", courseCreationGenerateEndpoint)
-	}
-
-	clientName := cfg.ClientName
-	if clientName == "" {
-		clientName = "general"
-	}
-	client, err := GetLLMClient(clientName)
 	if err != nil {
 		return CourseGraphCourse{}, err
 	}
@@ -94,35 +106,46 @@ func generateOneShotCourse(ctx context.Context, req OneShotCourseCreationRequest
 		return CourseGraphCourse{}, err
 	}
 
-	payload := map[string]interface{}{
-		"model": cfg.ModelId,
-		"messages": []Message{
-			{Role: "system", Content: systemPrompt},
-			{Role: "user", Content: string(userPayload)},
-		},
+	messages := []Message{
+		{Role: "system", Content: systemPrompt},
+		{Role: "user", Content: string(userPayload)},
 	}
-
-	rawResponse, err := getLLMCallQueue().submit(ctx, func() (string, error) {
-		return client.Call(courseCreationGenerateEndpoint, payload)
-	})
+	rawResponse, err := queuedModelCall(ctx, courseCreationGenerateEndpoint, messages)
 	if err != nil {
 		return CourseGraphCourse{}, err
 	}
 
 	cleaned := utils.CleanJSONResponse(rawResponse)
 
-	var wrapped OneShotCourseCreationResponse
-	if err := json.Unmarshal([]byte(cleaned), &wrapped); err == nil && strings.TrimSpace(wrapped.Course.Title) != "" {
-		normalizeGeneratedCourse(&wrapped.Course)
-		return wrapped.Course, nil
+	var wrapped struct {
+		Course *CourseGraphCourse `json:"course"`
 	}
-
+	if err := json.Unmarshal([]byte(cleaned), &wrapped); err != nil {
+		return CourseGraphCourse{}, err
+	}
 	var course CourseGraphCourse
-	if err := json.Unmarshal([]byte(cleaned), &course); err != nil {
+	if wrapped.Course != nil {
+		course = *wrapped.Course
+	} else if err := json.Unmarshal([]byte(cleaned), &course); err != nil {
 		return CourseGraphCourse{}, err
 	}
 	normalizeGeneratedCourse(&course)
+	if err := validateCourseOutline(course); err != nil {
+		return CourseGraphCourse{}, err
+	}
 	return course, nil
+}
+
+func validateCourseOutline(course CourseGraphCourse) error {
+	if strings.TrimSpace(course.Title) == "" || len(course.Units) == 0 {
+		return fmt.Errorf("course title and at least one unit are required")
+	}
+	for i, unit := range course.Units {
+		if strings.TrimSpace(unit.Title) == "" {
+			return fmt.Errorf("unit %d is missing a title", i+1)
+		}
+	}
+	return nil
 }
 
 func normalizeGeneratedCourse(course *CourseGraphCourse) {

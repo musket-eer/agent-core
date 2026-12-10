@@ -1,10 +1,10 @@
 package llm
 
 import (
+	"agent-core/internal/llm/utils"
 	"encoding/json"
 	"log"
 	"net/http"
-	"agent-core/internal/llm/utils"
 )
 
 // ProjectsChatHandler - POST /projects/chat
@@ -16,7 +16,7 @@ func ProjectsChatHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "projectsChatPrompt", "/projects/chat")
+	response := handleLLMRequest(w, r, req, "projectsChatPrompt", "/projects/chat")
 	if response != nil {
 		var resp ProjectsChatResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -36,7 +36,7 @@ func ProjectsSuggestionsHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "projectsSuggestionsPrompt", "/projects/suggestions")
+	response := handleLLMRequest(w, r, req, "projectsSuggestionsPrompt", "/projects/suggestions")
 	if response != nil {
 		var resp ProjectsSuggestionsResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -56,7 +56,7 @@ func ProjectsHelpHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "projectsHelpPrompt", "/projects/help")
+	response := handleLLMRequest(w, r, req, "projectsHelpPrompt", "/projects/help")
 	if response != nil {
 		var resp ProjectsHelpResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -78,7 +78,7 @@ func ProjectsBreakDownHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "projectsBreakDownPrompt", "/projects/break-down")
+	response := handleLLMRequest(w, r, req, "projectsBreakDownPrompt", "/projects/break-down")
 	if response != nil {
 		var resp ProjectsBreakDownResponse
 		if err := json.Unmarshal(response, &resp); err != nil {
@@ -98,7 +98,7 @@ func ProjectsResourcesHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	response := handleLLMRequest(w, req, "projectsResourcesPrompt", "/projects/resources")
+	response := handleLLMRequest(w, r, req, "projectsResourcesPrompt", "/projects/resources")
 	if response != nil {
 		var resp ProjectsResourcesResponse
 		if err := json.Unmarshal(response, &resp); err != nil {

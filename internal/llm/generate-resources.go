@@ -67,7 +67,7 @@ func GenerateResourcesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payloadStr := string(userMessageBytes)
-	if resp, hit, _ := cache.Get().CheckByPayload(payloadStr); hit {
+	if resp, hit, _ := cache.Get().CheckByPayload(learnerCacheKey(r.Context(), payloadStr)); hit {
 		log.Printf("[GenerateResourcesHandler] Cache hit for resources generation")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(resp)
@@ -98,20 +98,7 @@ func GenerateResourcesHandler(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	clientName := cfg.ClientName
-
-	if clientName == "" {
-		clientName = "general"
-	}
-	client, err := GetLLMClient(clientName)
-	if err != nil {
-		log.Printf("[GenerateResourcesHandler] Failed to get client %s: %v", clientName, err)
-		utils.WriteJSONError(w, "failed to get client "+clientName+": "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	log.Printf("[GenerateResourcesHandler] Calling LLM client: %s", clientName)
-
-	rawResponse, err := client.Call("/generate-resources", payload)
+	rawResponse, err := queuedConfiguredCall(r.Context(), "/generate-resources", payload)
 	if err != nil {
 		log.Printf("[GenerateResourcesHandler] LLM call failed: %v", err)
 		utils.WriteJSONError(w, "Failed to generate search query", http.StatusInternalServerError)
@@ -176,7 +163,7 @@ func GenerateResourcesHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Failed to serialize resources", http.StatusInternalServerError)
 		return
 	}
-	_ = cache.Get().CacheByPayload(payloadStr, finalBytes)
+	_ = cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
 	log.Printf("[GenerateResourcesHandler] Successfully generated %d resources, cached response", len(resources))
 
 	w.Header().Set("Content-Type", "application/json")
