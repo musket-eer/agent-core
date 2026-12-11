@@ -331,6 +331,46 @@ func TestProviderAdaptersApplyEndpointTeachingContract(t *testing.T) {
 	}
 }
 
+func TestCourseCreationProviderOutputBudget(t *testing.T) {
+	previous := externalHTTP
+	t.Cleanup(func() { externalHTTP = previous })
+	for _, test := range []struct {
+		provider string
+		budget   string
+		complete string
+		cutOff   string
+	}{
+		{"openai", "max_completion_tokens", `{"choices":[{"message":{"content":"complete outline"},"finish_reason":"stop"}]}`, `{"choices":[{"message":{"content":"partial outline"},"finish_reason":"length"}]}`},
+		{"anthropic", "max_tokens", `{"content":[{"type":"text","text":"complete outline"}],"stop_reason":"end_turn"}`, `{"content":[{"type":"text","text":"partial outline"}],"stop_reason":"max_tokens"}`},
+	} {
+		t.Run(test.provider, func(t *testing.T) {
+			reply := test.complete
+			externalHTTP = &http.Client{Transport: providerRoundTripper(func(r *http.Request) (*http.Response, error) {
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					return nil, err
+				}
+				if got := string(body[test.budget]); got != "6400" {
+					t.Errorf("course output budget = %s, want 6400", got)
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+			})}
+			payload := map[string]any{"messages": []Message{{Role: "user", Content: "Teach me algebra"}}}
+			outline, err := callProviderAPI(context.Background(), test.provider, "synthetic-model", "synthetic-token", courseCreationGenerateEndpoint, payload)
+			if err != nil || outline != "complete outline" {
+				t.Fatalf("complete response = %q, %v", outline, err)
+			}
+			reply = test.cutOff
+			outline, err = callProviderAPI(context.Background(), test.provider, "synthetic-model", "synthetic-token", courseCreationGenerateEndpoint, payload)
+			var failure *providerFailure
+			if outline != "" || !errors.As(err, &failure) || failure.status != http.StatusBadGateway ||
+				failure.code != "PROVIDER_INVALID_OUTPUT" || !strings.Contains(failure.message, "ask for fewer units") {
+				t.Fatalf("truncated response = %q, %v", outline, err)
+			}
+		})
+	}
+}
+
 func TestExplainPracticeRecordsTheFirstIndependentAnswer(t *testing.T) {
 	if os.Getenv("RUN_REDIS_TESTS") != "1" {
 		t.Skip("set RUN_REDIS_TESTS=1 to use local Redis")

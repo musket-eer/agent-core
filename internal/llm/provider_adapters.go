@@ -126,6 +126,13 @@ func callProviderAPI(ctx context.Context, provider, model, key, endpoint string,
 			log.Printf("provider_usage operation=%s stage=%s provider=%s input_tokens=%d output_tokens=%d", learner.operationID, endpoint, provider, input, output)
 		}
 	}
+	if endpoint == courseCreationGenerateEndpoint {
+		truncated := response.StopReason == "max_tokens" ||
+			(len(response.Choices) > 0 && response.Choices[0].FinishReason == "length")
+		if truncated {
+			return "", connectionError("PROVIDER_INVALID_OUTPUT", "The course outline was cut off. Narrow the scope or ask for fewer units, then retry.", 502)
+		}
+	}
 	var content strings.Builder
 	switch provider {
 	case "openai":
