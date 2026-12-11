@@ -144,7 +144,7 @@ var DeepseekEndpointConfigs = map[string]DeepseekConfig{
 	"/course-creation/generate": {
 		ModelId:     "deepseek-chat",
 		Temperature: 0.5,
-		MaxTokens:   3200,
+		MaxTokens:   6400,
 		ClientName:  "general",
 	},
 	"/ai/projects/milestone-to-tasks": {
