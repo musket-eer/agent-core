@@ -1,11 +1,17 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"strings"
+	"syscall"
+	"time"
 
 	"agent-core/internal/cache"
 	"agent-core/internal/llm"
@@ -58,6 +64,8 @@ func main() {
 	if rolloutStr := os.Getenv("V2_ROLLOUT_PERCENTAGE"); rolloutStr != "" {
 		if val, err := strconv.ParseFloat(rolloutStr, 64); err == nil {
 			v2RolloutPercentage = val
+		} else {
+			log.Printf("⚠️ Ignoring invalid V2_ROLLOUT_PERCENTAGE=%q: %v", rolloutStr, err)
 		}
 	}
 
@@ -65,23 +73,69 @@ func main() {
 	featureFlags.SetV2Enabled(v2Enabled)
 	featureFlags.SetV2RolloutPercentage(v2RolloutPercentage)
 
-	// Enable specific agents if configured
-	if enabledAgents := os.Getenv("V2_ENABLED_AGENTS"); enabledAgents != "" {
-		// Parse comma-separated list
-		// For now, start with V2 disabled by default
-		log.Printf("✅ V2 Feature Flags: enabled=%v, rollout=%.1f%%", v2Enabled, v2RolloutPercentage)
+	// Enable specific agents if configured. Without this, the environment
+	// variable was parsed but never applied.
+	if rawAgents := os.Getenv("V2_ENABLED_AGENTS"); rawAgents != "" {
+		agents := splitCSV(rawAgents)
+		for _, agent := range agents {
+			featureFlags.EnableAgentV2(agent)
+		}
+		log.Printf("✅ V2 Feature Flags: enabled=%v, rollout=%.1f%%, agents=%v", v2Enabled, v2RolloutPercentage, agents)
 	} else {
 		log.Println("✅ V2 Feature Flags initialized (disabled by default)")
 	}
 
-	// Start HTTP server
-	port := 8080
+	// Start HTTP server. Keep WriteTimeout above the longest generation
+	// context (8 minutes) so long lessons are not cut off mid-response.
+	port := strings.TrimSpace(os.Getenv("PORT"))
+	if port == "" {
+		port = "8080"
+	}
 	mux := llm.RegisterHandlers()
-	addr := fmt.Sprintf(":%d", port)
+	addr := ":" + port
 
 	fmt.Printf("🚀 Server running at http://localhost%s\n", addr)
 	fmt.Printf("📊 V2 Status: enabled=%v, rollout=%.1f%%\n", v2Enabled, v2RolloutPercentage)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		fmt.Printf("❌ Server failed: %v\n", err)
+
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      10 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    1 << 20,
 	}
+	serverErr := make(chan error, 1)
+	go func() {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErr <- err
+		}
+	}()
+
+	shutdown, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case err := <-serverErr:
+		log.Fatalf("❌ Server failed: %v", err)
+	case <-shutdown.Done():
+		log.Println("Shutting down server...")
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			log.Printf("❌ Server shutdown failed: %v", err)
+		}
+	}
+}
+
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

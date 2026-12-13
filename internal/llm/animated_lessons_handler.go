@@ -39,6 +39,7 @@ const (
 	animatedSceneRateLimit         = 300
 	animatedDefaultRateWindow      = time.Minute
 	animatedMaxConcurrentSlides    = 16
+	animatedLimiterMaxEntries      = 4096
 	slideExplanationMaxChars       = 260
 	slideBridgeMaxChars            = 90
 	slideKeyPointsMaxItems         = 3
@@ -297,8 +298,10 @@ type animatedRetryError struct {
 type animatedRateLimiter struct {
 	mu       sync.Mutex
 	limiters map[string]*rate.Limiter
+	lastSeen map[string]time.Time
 	rps      rate.Limit
 	burst    int
+	window   time.Duration
 }
 
 type animatedRequestQueue struct {
@@ -310,8 +313,10 @@ func newAnimatedRateLimiter(limit int, window time.Duration) *animatedRateLimite
 	rps := rate.Every(window / time.Duration(limit))
 	return &animatedRateLimiter{
 		limiters: make(map[string]*rate.Limiter),
+		lastSeen: make(map[string]time.Time),
 		rps:      rps,
 		burst:    limit,
+		window:   window,
 	}
 }
 
@@ -319,11 +324,31 @@ func (rl *animatedRateLimiter) allow(key string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
+	now := time.Now()
+	// Limiters are created lazily per learner. Prune idle buckets and keep a
+	// hard cap so a stream of unique keys cannot grow this map without bound.
+	if len(rl.limiters) >= animatedLimiterMaxEntries {
+		for candidate, seen := range rl.lastSeen {
+			if now.Sub(seen) > rl.window {
+				delete(rl.lastSeen, candidate)
+				delete(rl.limiters, candidate)
+			}
+		}
+		if len(rl.limiters) >= animatedLimiterMaxEntries {
+			for candidate := range rl.limiters {
+				delete(rl.lastSeen, candidate)
+				delete(rl.limiters, candidate)
+				break
+			}
+		}
+	}
+
 	limiter, ok := rl.limiters[key]
 	if !ok {
 		limiter = rate.NewLimiter(rl.rps, rl.burst)
 		rl.limiters[key] = limiter
 	}
+	rl.lastSeen[key] = now
 	return limiter.Allow()
 }
 
@@ -373,8 +398,8 @@ func GenerateAnimatedKnowledgeGraphHandler(w http.ResponseWriter, r *http.Reques
 		requestID = uuid.NewString()
 	}
 
-	clientIP := clientIPFromRequest(r)
-	if !animatedEndpointLimiter.allow(clientIP) {
+	limitKey := rateLimitKey(r)
+	if !animatedEndpointLimiter.allow(limitKey) {
 		writeAnimatedError(w, http.StatusTooManyRequests, "RATE_LIMITED", "rate limit exceeded")
 		return
 	}
@@ -460,8 +485,8 @@ func GenerateAnimatedTreeSlideHandler(w http.ResponseWriter, r *http.Request) {
 		requestID = uuid.NewString()
 	}
 
-	clientIP := clientIPFromRequest(r)
-	if !animatedEndpointLimiter.allow(clientIP) {
+	limitKey := rateLimitKey(r)
+	if !animatedEndpointLimiter.allow(limitKey) {
 		writeAnimatedError(w, http.StatusTooManyRequests, "RATE_LIMITED", "rate limit exceeded")
 		return
 	}
@@ -562,12 +587,12 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 		requestID = uuid.NewString()
 	}
 
-	clientIP := clientIPFromRequest(r)
+	limitKey := rateLimitKey(r)
 	limiter := animatedEndpointLimiter
 	if endpoint == animatedNodeContentEndpoint || endpoint == animatedTreeSlideEndpoint {
 		limiter = animatedSceneEndpointLimiter
 	}
-	if !limiter.allow(clientIP) {
+	if !limiter.allow(limitKey) {
 		if endpoint == animatedNodeContentEndpoint {
 			writeAnimatedRetryError(w, http.StatusTooManyRequests, "RATE_LIMITED", "rate limit exceeded", 1500, "")
 			return
@@ -4047,6 +4072,16 @@ func clientIPFromRequest(r *http.Request) string {
 		return host
 	}
 	return strings.TrimSpace(r.RemoteAddr)
+}
+
+// rateLimitKey prefers the verified learner identity. X-Forwarded-For is
+// client-controlled at the edge, so it is only a fallback for unauthenticated
+// requests.
+func rateLimitKey(r *http.Request) string {
+	if learner := requestLearner(r.Context()); learner != nil && learner.userID != "" {
+		return "learner:" + learner.userID
+	}
+	return "ip:" + clientIPFromRequest(r)
 }
 
 func hasJSONContentType(r *http.Request) bool {

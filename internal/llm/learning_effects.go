@@ -122,6 +122,9 @@ func learningEffectsHandler(w http.ResponseWriter, r *http.Request) {
 	// Ratings and activity links represent different observations and can arrive separately.
 	// The linked receipt records activity completion. Exam results and other scored evidence stay in their own stores.
 	record := func(kind string, data any) error {
+		if secretStore == nil {
+			return errExamStoreUnavailable
+		}
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return err
@@ -147,6 +150,10 @@ func learningEffectsHandler(w http.ResponseWriter, r *http.Request) {
 			}{*input.SelectedOption, *correct})
 			attemptKey := "learning:practice:" + cache.HashPayload(learner.userID) + ":" + followUp.InteractionID
 			var saved int
+			if secretStore == nil {
+				writeProviderFailure(w, connectionError("STORAGE_UNAVAILABLE", "Could not save practice answer", 503))
+				return
+			}
 			if err := secretStore.Eval(savePendingExamScript, []string{attemptKey},
 				[]string{string(selection), "2592000"}, &saved); err != nil {
 				writeProviderFailure(w, connectionError("STORAGE_UNAVAILABLE", "Could not save practice answer", 503))

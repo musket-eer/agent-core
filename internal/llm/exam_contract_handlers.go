@@ -340,7 +340,7 @@ func GenerateExamHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if payload, err := json.Marshal(artifact); err == nil {
+	if payload, err := json.Marshal(artifact); err == nil && secretStore != nil {
 		_ = secretStore.StoreWithTTL(artifactKey, payload, examBundleTTLSeconds)
 	}
 	writeExamLaunch(w, req.SessionID, owner, artifact)
