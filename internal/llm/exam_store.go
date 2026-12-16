@@ -2,6 +2,7 @@ package llm
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -13,12 +14,17 @@ import (
 
 var secretStore *cache.UpstashClient
 
+var errExamStoreUnavailable = errors.New("exam store is not configured")
+
 // InitExamStore configures storage for exam artifacts, sessions and results.
 func InitExamStore(client *cache.UpstashClient) {
 	secretStore = client
 }
 
 func retrieveOptionalKey(key string) ([]byte, error) {
+	if secretStore == nil {
+		return nil, errExamStoreUnavailable
+	}
 	return secretStore.Retrieve(key)
 }
 
@@ -180,6 +186,9 @@ func commitExamSubmission(submission enrichedSubmission, result SubmitSessionCon
 }
 
 func examStoreOperation(script string, keys, args []string) (string, string, error) {
+	if secretStore == nil {
+		return "", "", errExamStoreUnavailable
+	}
 	var result []string
 	if err := secretStore.Eval(script, keys, args, &result); err != nil {
 		return "", "", err
@@ -214,6 +223,9 @@ return 1
 `
 
 func savePendingExam(req SubmitSessionContractRequest, idempotencyKey string) (bool, error) {
+	if secretStore == nil {
+		return false, errExamStoreUnavailable
+	}
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return false, err
@@ -241,6 +253,9 @@ return 0
 
 // claimExamWork prevents replicas from grading or launching one operation concurrently.
 func claimExamWork(identity string) (func(), error) {
+	if secretStore == nil {
+		return nil, errExamStoreUnavailable
+	}
 	key := "exam:inflight:" + cache.HashPayload(identity)
 	token := uuid.NewString()
 	var claimed int

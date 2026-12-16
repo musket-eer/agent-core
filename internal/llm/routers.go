@@ -3,10 +3,12 @@
 package llm
 
 import (
+	"agent-core/internal/llm/utils"
 	"agent-core/internal/llm/v2/handlers"
 	"agent-core/internal/llm/v2/types"
 	"log"
 	"net/http"
+	"runtime/debug"
 	"strings"
 )
 
@@ -23,14 +25,33 @@ func logRequest(endpoint string, handler http.HandlerFunc) http.HandlerFunc {
 		default:
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
+		w.Header().Add("Vary", "Origin")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Provider-Connection-Version, X-Learning-Operation-ID")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Provider-Connection-Version, X-Learning-Operation-ID, X-Request-ID, X-Admin-Token")
 		w.Header().Set("Access-Control-Expose-Headers", "X-Operation-ID, X-Learning-Receipt, X-Lesson-Cache")
+		w.Header().Set("Access-Control-Max-Age", "600")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		handler(w, r)
+	}
+}
+
+func recoverPanics(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				// ErrAbortHandler is the documented way to abort a response.
+				if recovered == http.ErrAbortHandler {
+					panic(recovered)
+				}
+				log.Printf("[panic] %s %s: %v\n%s", r.Method, r.URL.Path, recovered, debug.Stack())
+				utils.WriteJSONError(w, "Internal server error", http.StatusInternalServerError)
+			}
+		}()
+		next(w, r)
 	}
 }
 
@@ -44,7 +65,7 @@ func registerHandlers(providers *providerService) http.Handler {
 		if !strings.HasPrefix(path, "/v2/feature-flags") {
 			handler = providers.requireLearner(handler)
 		}
-		mux.HandleFunc(path, logRequest(path, handler))
+		mux.HandleFunc(path, logRequest(path, recoverPanics(handler)))
 	}
 	handle("/ai/provider", providers.providerHandler)
 	handle("/learning/effects", learningEffectsHandler)

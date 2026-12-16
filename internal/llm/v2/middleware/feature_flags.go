@@ -1,10 +1,11 @@
 package middleware
 
 import (
-	"crypto/md5"
-	"encoding/hex"
 	"fmt"
 	"log"
+	"math"
+	"sort"
+	"strings"
 	"sync"
 )
 
@@ -54,6 +55,9 @@ func (ff *FeatureFlags) SetV2Enabled(enabled bool) {
 func (ff *FeatureFlags) SetV2RolloutPercentage(percentage float64) {
 	ff.mu.Lock()
 	defer ff.mu.Unlock()
+	if math.IsNaN(percentage) {
+		return
+	}
 	if percentage < 0 {
 		percentage = 0
 	}
@@ -78,6 +82,20 @@ func (ff *FeatureFlags) DisableAgentV2(agentId string) {
 	defer ff.mu.Unlock()
 	ff.enabledAgents[agentId] = false
 	log.Printf("[FeatureFlags] Disabled V2 for agent: %s", agentId)
+}
+
+// SetEnabledAgents replaces the V2 agent allowlist.
+func (ff *FeatureFlags) SetEnabledAgents(agentIds []string) {
+	ff.mu.Lock()
+	defer ff.mu.Unlock()
+	ff.enabledAgents = make(map[string]bool, len(agentIds))
+	for _, agentId := range agentIds {
+		agentId = strings.TrimSpace(agentId)
+		if agentId != "" {
+			ff.enabledAgents[agentId] = true
+		}
+	}
+	log.Printf("[FeatureFlags] V2 agent allowlist set: %v", agentIds)
 }
 
 // SetUserOverride forces a specific user to use V2 or V1
@@ -112,18 +130,22 @@ func (ff *FeatureFlags) ShouldUseV2(userId string, agentId string) bool {
 		return false
 	}
 
-	// Check if agent is enabled for V2
-	if agentEnabled, exists := ff.enabledAgents[agentId]; exists && !agentEnabled {
-		log.Printf("[FeatureFlags] Agent %s not enabled for V2", agentId)
-		return false
+	// A non-empty agent list is an allowlist, matching the frontend. An empty
+	// agent ID cannot opt into an agent-specific rollout.
+	if len(ff.enabledAgents) > 0 {
+		if agentId == "" {
+			return false
+		}
+		if agentEnabled, exists := ff.enabledAgents[agentId]; !exists || !agentEnabled {
+			log.Printf("[FeatureFlags] Agent %s not enabled for V2", agentId)
+			return false
+		}
 	}
 
 	// Use rollout percentage for gradual rollout
 	if ff.v2RolloutPercentage < 100 {
 		userHash := hashUserId(userId)
 		shouldUse := userHash < ff.v2RolloutPercentage
-		log.Printf("[FeatureFlags] User %s rollout check: %.1f%% (hash: %.1f) -> V2=%v",
-			userId, ff.v2RolloutPercentage, userHash, shouldUse)
 		return shouldUse
 	}
 
@@ -131,20 +153,19 @@ func (ff *FeatureFlags) ShouldUseV2(userId string, agentId string) bool {
 	return true
 }
 
-// hashUserId creates a consistent hash for a user ID (0-100)
+// hashUserId returns the same 0-99 bucket as the frontend's hashUserId:
+// a 32-bit signed hash multiplied by 31 for each character, then reduced
+// modulo 100. Both sides must select the same learners during a rollout.
 func hashUserId(userId string) float64 {
-	hasher := md5.New()
-	hasher.Write([]byte(userId))
-	hashBytes := hasher.Sum(nil)
-	hashString := hex.EncodeToString(hashBytes)
-
-	// Use first 8 characters to generate a number between 0-100
-	var hashValue uint64
-	for i := 0; i < 8 && i < len(hashString); i++ {
-		hashValue = hashValue*16 + uint64(hashString[i])
+	var hash int32
+	for _, char := range userId {
+		hash = hash*31 + int32(char)
 	}
-
-	return float64(hashValue%10000) / 100.0
+	value := int64(hash)
+	if value < 0 {
+		value = -value
+	}
+	return float64(value % 100)
 }
 
 // GetStats returns current feature flag statistics
@@ -158,6 +179,7 @@ func (ff *FeatureFlags) GetStats() map[string]interface{} {
 			enabledAgentsList = append(enabledAgentsList, agent)
 		}
 	}
+	sort.Strings(enabledAgentsList)
 
 	return map[string]interface{}{
 		"v2Enabled":          ff.useV2Endpoints,
@@ -200,6 +222,12 @@ func (ff *FeatureFlags) QuickRollout(stage string) {
 
 // SimulateRollout simulates rollout for testing
 func (ff *FeatureFlags) SimulateRollout(numUsers int) map[string]int {
+	if numUsers < 0 {
+		numUsers = 0
+	}
+	if numUsers > 100000 {
+		numUsers = 100000
+	}
 	ff.mu.RLock()
 	percentage := ff.v2RolloutPercentage
 	ff.mu.RUnlock()
@@ -216,11 +244,15 @@ func (ff *FeatureFlags) SimulateRollout(numUsers int) map[string]int {
 		}
 	}
 
+	v2Percentage := 0
+	if numUsers > 0 {
+		v2Percentage = int((float64(v2Count) / float64(numUsers)) * 100)
+	}
 	return map[string]int{
 		"v1Users":          v1Count,
 		"v2Users":          v2Count,
 		"totalUsers":       numUsers,
-		"v2Percentage":     int((float64(v2Count) / float64(numUsers)) * 100),
+		"v2Percentage":     v2Percentage,
 		"targetPercentage": int(percentage),
 	}
 }

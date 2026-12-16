@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 )
 
 // GlobalClient is the shared YouTube client instance
@@ -24,15 +26,22 @@ type Video struct {
 }
 
 func NewYouTubeClient(apiKey, baseURL string) *YouTubeClient {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		baseURL = "https://www.googleapis.com/youtube/v3"
+	}
 	return &YouTubeClient{
-		APIKey:     apiKey,
+		APIKey:     strings.TrimSpace(apiKey),
 		BaseURL:    baseURL,
-		HTTPClient: &http.Client{},
+		HTTPClient: &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
 // BuildSearchURL constructs the full URL for the search query
 func (c *YouTubeClient) BuildSearchURL(query string, maxResults int) (string, error) {
+	if strings.TrimSpace(query) == "" {
+		return "", fmt.Errorf("search query is required")
+	}
 	if maxResults <= 0 || maxResults > 50 {
 		maxResults = 5
 	}
@@ -40,19 +49,29 @@ func (c *YouTubeClient) BuildSearchURL(query string, maxResults int) (string, er
 	params := url.Values{}
 	params.Set("part", "snippet")
 	params.Set("type", "video")
-	params.Set("videoEmbeddable", "true")     // Only embeddable videos
+	params.Set("videoEmbeddable", "true")       // Only embeddable videos
 	params.Set("videoCaption", "closedCaption") // Require captioned videos
-	params.Set("safeSearch", "strict")         // Safe results
+	params.Set("safeSearch", "strict")          // Safe results
 	params.Set("order", "relevance")
 	params.Set("q", query)
 	params.Set("maxResults", fmt.Sprintf("%d", maxResults))
 	params.Set("key", c.APIKey)
 
-	return fmt.Sprintf("%s/search?%s", c.BaseURL, params.Encode()), nil
+	baseURL := strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
+	if baseURL == "" {
+		baseURL = "https://www.googleapis.com/youtube/v3"
+	}
+	return fmt.Sprintf("%s/search?%s", baseURL, params.Encode()), nil
 }
 
 // SearchVideos calls the YouTube API and returns a list of embeddable captioned videos
 func (c *YouTubeClient) SearchVideos(query string, maxResults int) ([]Video, error) {
+	if strings.TrimSpace(c.APIKey) == "" {
+		return nil, fmt.Errorf("YouTube API key is not configured")
+	}
+	if c.HTTPClient == nil {
+		c.HTTPClient = &http.Client{Timeout: 15 * time.Second}
+	}
 	url, err := c.BuildSearchURL(query, maxResults)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build search URL: %w", err)
@@ -65,7 +84,7 @@ func (c *YouTubeClient) SearchVideos(query string, maxResults int) ([]Video, err
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return nil, fmt.Errorf("YouTube API returned %d: %s", resp.StatusCode, string(body))
 	}
 

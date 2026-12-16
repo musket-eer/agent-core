@@ -17,6 +17,8 @@ Structured course creation uses `/generate-course`. Prompt-based course creation
 
 The Professor, Tasks, and Reflection V2 endpoints return `success`, `data`, and `metadata`. Existing rollout settings control the Professor routes and task suggestions. When enabling those routes through the environment, set `V2_ENABLED=true` and set `V2_ROLLOUT_PERCENTAGE` to the desired percentage.
 
+`V2_ENABLED_AGENTS` accepts a comma-separated allowlist of agent IDs. Feature flag reads (`GET /v2/feature-flags` and `/stats`) are public so the frontend can choose a rollout, but every mutation and simulation requires `FEATURE_FLAGS_ADMIN_TOKEN` in the environment and an `X-Admin-Token` header (or bearer token) with the same value. Mutations fail closed when the token is unset.
+
 Run the Go checks with `go test ./...`. Set `RUN_REDIS_TESTS=1` to exercise the exam journey against a temporary local `redis-server` process.
 
 ## Learner-owned AI connections
