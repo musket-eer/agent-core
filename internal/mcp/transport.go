@@ -52,10 +52,12 @@ type response struct {
 }
 
 type toolDescription struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema map[string]any  `json:"inputSchema"`
-	Annotations toolAnnotations `json:"annotations"`
+	Name            string           `json:"name"`
+	Description     string           `json:"description"`
+	InputSchema     map[string]any   `json:"inputSchema"`
+	Annotations     toolAnnotations  `json:"annotations"`
+	SecuritySchemes []securityScheme `json:"securitySchemes,omitempty"`
+	Meta            map[string]any   `json:"_meta,omitempty"`
 }
 
 type toolAnnotations struct {
@@ -77,10 +79,17 @@ type handler struct {
 	origins      map[string]bool
 	tools        map[string]Tool
 	descriptions []toolDescription
+	challenge    string
+	oauthOnly    bool
 }
 
 func NewHandler(authenticate Authenticator, tools []Tool, allowedOrigins ...string) http.Handler {
+	return newHandler(authenticate, tools, allowedOrigins)
+}
+
+func newHandler(authenticate Authenticator, tools []Tool, allowedOrigins []string) *handler {
 	h := &handler{
+		challenge:    `Bearer realm="MostLearned MCP"`,
 		authenticate: authenticate,
 		origins:      make(map[string]bool, len(allowedOrigins)),
 		tools:        make(map[string]Tool, len(tools)),
@@ -173,11 +182,15 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (Learner, bo
 		fields := strings.Fields(authorization[0])
 		if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") {
 			if id, err := h.authenticate(r.Context(), fields[1]); err == nil && id != "" {
-				return Learner{ID: id, AccessToken: fields[1]}, true
+				learner := Learner{ID: id}
+				if !h.oauthOnly {
+					learner.AccessToken = fields[1]
+				}
+				return learner, true
 			}
 		}
 	}
-	w.Header().Set("WWW-Authenticate", `Bearer realm="MostLearned MCP"`)
+	w.Header().Set("WWW-Authenticate", h.challenge)
 	http.Error(w, "A valid learner access token is required", http.StatusUnauthorized)
 	return Learner{}, false
 }

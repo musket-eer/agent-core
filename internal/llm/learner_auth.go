@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -22,6 +23,8 @@ type learnerClaims struct {
 	jwt.RegisteredClaims
 	Role        string `json:"role"`
 	IsAnonymous bool   `json:"is_anonymous"`
+	ClientID    string `json:"client_id"`
+	MCPScope    string `json:"mcp_scope"`
 }
 
 type learnerSigningKey struct {
@@ -83,6 +86,21 @@ func newLearnerAuthenticator(issuer, jwks string) func(context.Context, string) 
 
 // NewLearnerAuthenticator verifies existing learner JWTs using a configured public key set.
 func NewLearnerAuthenticator(issuer, jwks string) (func(context.Context, string) (string, error), error) {
+	return newLearnerTokenVerifier(issuer, jwks, "authenticated", "")
+}
+
+// NewMCPOAuthAuthenticator verifies a resource-bound token issued to a registered OAuth client.
+func NewMCPOAuthAuthenticator(issuer, jwks, resource, clientID string) (func(context.Context, string) (string, error), error) {
+	if strings.TrimSpace(clientID) == "" {
+		return nil, errors.New("set MCP_OAUTH_CLIENT_ID to the registered OAuth client ID")
+	}
+	if resource == "" || resource == "authenticated" {
+		return nil, errors.New("set a distinct MCP OAuth audience")
+	}
+	return newLearnerTokenVerifier(issuer, jwks, resource, clientID)
+}
+
+func newLearnerTokenVerifier(issuer, jwks, audience, clientID string) (func(context.Context, string) (string, error), error) {
 	keys, err := loadLearnerSigningKeys(issuer, jwks)
 	if err != nil {
 		return nil, err
@@ -90,7 +108,7 @@ func NewLearnerAuthenticator(issuer, jwks string) (func(context.Context, string)
 	parser := jwt.NewParser(
 		jwt.WithValidMethods([]string{"ES256", "RS256"}),
 		jwt.WithIssuer(issuer),
-		jwt.WithAudience("authenticated"),
+		jwt.WithAudience(audience),
 		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
 		jwt.WithStrictDecoding(),
@@ -107,6 +125,9 @@ func NewLearnerAuthenticator(issuer, jwks string) (func(context.Context, string)
 		})
 		id, subjectErr := uuid.Parse(claims.Subject)
 		if err != nil || !token.Valid || subjectErr != nil || id == uuid.Nil || claims.Role != "authenticated" || claims.IsAnonymous {
+			return "", connectionError("SIGN_IN_REQUIRED", "Sign in again", http.StatusUnauthorized)
+		}
+		if claims.ClientID != clientID || (clientID != "" && (claims.MCPScope != "mcp:connect" || len(claims.Audience) != 1)) {
 			return "", connectionError("SIGN_IN_REQUIRED", "Sign in again", http.StatusUnauthorized)
 		}
 		return id.String(), nil

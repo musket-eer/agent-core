@@ -29,7 +29,8 @@ func main() {
 }
 
 func run() error {
-	authenticate, err := llm.NewLearnerAuthenticator(os.Getenv("LEARNER_JWT_ISSUER"), os.Getenv("LEARNER_JWT_JWKS"))
+	issuer, jwks := os.Getenv("LEARNER_JWT_ISSUER"), os.Getenv("LEARNER_JWT_JWKS")
+	authenticate, err := llm.NewLearnerAuthenticator(issuer, jwks)
 	if err != nil {
 		return fmt.Errorf("configure learner authentication: %w", err)
 	}
@@ -55,7 +56,21 @@ func run() error {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle(mcp.Path, mcp.NewHandler(authenticate, tools, strings.Split(os.Getenv("MCP_ALLOWED_ORIGINS"), ",")...))
+	origins := strings.Split(os.Getenv("MCP_ALLOWED_ORIGINS"), ",")
+	mux.Handle(mcp.Path, mcp.NewHandler(authenticate, tools, origins...))
+	resource, clientID := os.Getenv("MCP_OAUTH_RESOURCE"), os.Getenv("MCP_OAUTH_CLIENT_ID")
+	if resource != "" || clientID != "" {
+		verify, err := llm.NewMCPOAuthAuthenticator(issuer, jwks, resource, clientID)
+		if err != nil {
+			return fmt.Errorf("configure MCP OAuth authentication: %w", err)
+		}
+		oauth, err := mcp.NewOAuthConnectionHandler(verify, resource, issuer, origins...)
+		if err != nil {
+			return fmt.Errorf("configure MCP OAuth discovery: %w", err)
+		}
+		mux.Handle(mcp.OAuthPath, oauth)
+		mux.Handle(mcp.OAuthMetadataPath, oauth)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
