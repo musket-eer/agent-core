@@ -13,13 +13,12 @@ import (
 	"agent-core/internal/llm/utils"
 	"agent-core/internal/llm/v2/middleware"
 	"agent-core/internal/llm/v2/types"
-	"agent-core/internal/prompt"
 )
 
 func v2Handler[Request, Response any, RequestPtr interface {
 	*Request
 	Base() *types.V2BaseRequest
-}](endpoint, promptKey, instruction string, gated bool) http.HandlerFunc {
+}](endpoint, instruction string, gated bool) http.HandlerFunc {
 	responseType := reflect.TypeFor[Response]()
 	example, _ := json.Marshal(responseExample(responseType))
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -42,15 +41,9 @@ func v2Handler[Request, Response any, RequestPtr interface {
 			return
 		}
 
-		rolePrompt, err := prompt.GetPrompt(promptKey)
-		if err != nil {
-			log.Printf("[%s] prompt: %v", endpoint, err)
-			utils.WriteJSONError(w, "Failed to load prompt", http.StatusInternalServerError)
-			return
-		}
 		contextData := middleware.ContextData(base.Context)
-		systemPrompt := middleware.BuildSystemPrompt(rolePrompt, contextData)
-		systemPrompt += "\n\n" + instruction + "\nReturn one JSON object using this response shape. Follow this shape even if an earlier section gives another format. Example values indicate types: " + string(example)
+		systemPrompt := middleware.BuildSystemPrompt(instruction, contextData)
+		systemPrompt += "\n\nReturn exactly one JSON object with this response shape. Example values indicate types: " + string(example)
 
 		// The typed request holds activity data and conversation messages. Context
 		// is sent once as part of the system prompt. Identifiers are cache scope.
@@ -64,7 +57,7 @@ func v2Handler[Request, Response any, RequestPtr interface {
 			return
 		}
 		messages := []Message{{Role: "system", Content: systemPrompt}, {Role: "user", Content: string(payload)}}
-		keyBytes, _ := json.Marshal([]string{"v2", endpoint, cacheScope, systemPrompt, string(payload)})
+		keyBytes, _ := json.Marshal([]string{"v2", endpoint, cacheScope, teachingContracts[endpoint].instruction(), systemPrompt, string(payload)})
 		key := learnerCacheKey(r.Context(), string(keyBytes))
 		var response []byte
 		hit := false

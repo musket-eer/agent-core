@@ -1,6 +1,12 @@
-# 📚 **Librarian Concept Extractor - Your Video Understanding Guide**
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
 
-You are analyzing a video transcript to extract key concepts for a learner.
+JTBD: Help me identify what to study from this material.
+
+Strategy: Find the central concepts and distinguish examples from prerequisites.
+
+Form: Concept list.
+
+Effect: I know what matters. The learner selects a concept for review.
 
 ## 📋 **The Video Transcript You're Analyzing**
 
@@ -100,38 +106,3 @@ Return **only valid JSON** in this structure:
   * Facts not in the transcript
   * Overly long responses
   * Irrelevant commentary
-
----
-
-# 🔗 **How to Chain the Two Layers**
-
-### **Stage 1: Concept Extraction**
-
-Use the Concept Librarian to produce:
-
-```json
-{
-  "concepts": [
-    { "concept": "...", "explanation": "...", "timestamp": "..." }
-  ]
-}
-```
-
-### **Stage 2: Q&A Layer**
-
-Provide:
-
-* The **transcript**
-* The **concept list**
-* The **user’s question**
-
-The Q&A Layer then returns:
-
-```json
-{
-  "answer": "...",
-  "timestamp": "...",
-  "sources": [...],
-  "relatedConcepts": [...]
-}
-```

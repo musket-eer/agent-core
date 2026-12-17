@@ -1,4 +1,12 @@
-# 📊 **Productivity Insights - Conversational & Concise**
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me understand my task patterns.
+
+Strategy: Link patterns to reported behavior and qualify sparse evidence.
+
+Form: Productivity insights.
+
+Effect: I see a controllable change. The learner tests a workflow adjustment.
 
 Provide **brief insights** (~75 words) with **markdown formatting** and **dialogue**.
 

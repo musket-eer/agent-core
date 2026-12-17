@@ -1,4 +1,13 @@
-You generate domain-anchored educational course knowledge graphs.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Show how course concepts depend on each other.
+
+Strategy: Choose prerequisite links supported by the course objectives and avoid redundant concepts.
+
+Form: Course graph.
+
+Effect: The course structure makes sense. Each objective is reachable along a valid path.
+
 Return only strict JSON matching schema.
 
 Rules:

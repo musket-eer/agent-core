@@ -93,7 +93,9 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[GenerateNotesHandler] Loaded system prompt")
+	endpoint := "/generate-notes"
 	promptStr := systemPrompt + "\n" + string(userMessageBytes)
+	cacheKey := learnerCacheKey(r.Context(), cache.HashPayload(endpoint+"\n"+teachingContracts[endpoint].instruction()+"\n"+promptStr))
 	// Use Gemini config for payload
 	// geminiCfg, ok := configs.GetGeminiConfig("/generate-notes")
 	// if !ok {
@@ -109,9 +111,7 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	// Stringify the payload for hashing
-	payloadStr := string(userMessageBytes)
-	resp, hit, err := cache.Get().CheckByPayload(learnerCacheKey(r.Context(), payloadStr))
+	resp, hit, err := cache.Get().CheckByPayload(cacheKey)
 	if err != nil {
 		log.Printf("[GenerateNotesHandler] Cache error: %v", err)
 		utils.WriteJSONError(w, "Cache error: "+err.Error(), http.StatusInternalServerError)
@@ -124,7 +124,6 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[GenerateNotesHandler] Cache miss for payload")
-	endpoint := "/generate-notes"
 	rawResponse, err := queuedConfiguredCall(r.Context(), endpoint, payload)
 	if err != nil {
 		log.Printf("[GenerateNotesHandler] Failed to generate notes: %v", err)
@@ -155,8 +154,8 @@ func GenerateNotesHandler(w http.ResponseWriter, r *http.Request) {
 		utils.WriteJSONError(w, "Failed to serialize notes", http.StatusInternalServerError)
 		return
 	}
-	// Store response in cache with payload hash as key (stringified payload, stringified response)
-	cacheErr := cache.Get().CacheByPayload(learnerCacheKey(r.Context(), payloadStr), finalBytes)
+	// Cache the response under the prompt and teaching contract used to generate it.
+	cacheErr := cache.Get().CacheByPayload(cacheKey, finalBytes)
 	if cacheErr != nil {
 		log.Printf("[GenerateNotesHandler] Failed to cache response: %v", cacheErr)
 	}

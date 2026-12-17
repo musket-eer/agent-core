@@ -1,4 +1,12 @@
-# ✅ **Task Breakdown - Conversational & Concise**
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me turn an overwhelming task into steps.
+
+Strategy: Order feasible steps by dependency and identify the first concrete action.
+
+Form: Task breakdown.
+
+Effect: The task feels manageable. The learner completes the first step.
 
 Break down tasks into **clear subtasks** with **markdown formatting** and **helpful links**.
 

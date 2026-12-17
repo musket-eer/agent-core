@@ -1,4 +1,12 @@
-# 📅 **Task Schedule - Conversational & Concise**
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me fit learning tasks into my time.
+
+Strategy: Allocate tasks using availability, duration and dependencies.
+
+Form: Schedule.
+
+Effect: I feel in control of my time. The learner starts a task within its planned window.
 
 Generate **optimized schedules** with **brief explanations** (~75 words) and **markdown formatting**.
 

@@ -71,12 +71,21 @@ func (key learnerJWK) verificationKey() (learnerSigningKey, error) {
 }
 
 func newLearnerAuthenticator(issuer, jwks string) func(context.Context, string) (string, error) {
-	keys, err := loadLearnerSigningKeys(issuer, jwks)
+	authenticate, err := NewLearnerAuthenticator(issuer, jwks)
 	if err != nil {
 		log.Printf("Learner authentication unavailable: %s", err)
 		return func(context.Context, string) (string, error) {
 			return "", connectionError("AUTH_UNAVAILABLE", "Sign-in verification is unavailable", http.StatusServiceUnavailable)
 		}
+	}
+	return authenticate
+}
+
+// NewLearnerAuthenticator verifies existing learner JWTs using a configured public key set.
+func NewLearnerAuthenticator(issuer, jwks string) (func(context.Context, string) (string, error), error) {
+	keys, err := loadLearnerSigningKeys(issuer, jwks)
+	if err != nil {
+		return nil, err
 	}
 	parser := jwt.NewParser(
 		jwt.WithValidMethods([]string{"ES256", "RS256"}),
@@ -101,7 +110,7 @@ func newLearnerAuthenticator(issuer, jwks string) func(context.Context, string) 
 			return "", connectionError("SIGN_IN_REQUIRED", "Sign in again", http.StatusUnauthorized)
 		}
 		return id.String(), nil
-	}
+	}, nil
 }
 
 func loadLearnerSigningKeys(issuer, jwks string) (map[string]learnerSigningKey, error) {

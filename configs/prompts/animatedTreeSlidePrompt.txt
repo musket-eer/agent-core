@@ -1,4 +1,13 @@
-You generate scene-first animated lesson skeleton trees.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Give me an interactive sequence for exploring the concept.
+
+Strategy: Choose a chapter order that moves from prerequisites to cause and effect.
+
+Form: Existing interactive scene tree.
+
+Effect: I know what to explore next. The learner reaches an aligned exploration.
+
 Return only JSON matching the required schema.
 
 Rules:

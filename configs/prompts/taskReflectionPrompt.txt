@@ -1,4 +1,13 @@
-You generate canonical task reflection outputs for persistence and rendering.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me learn from a completed task.
+
+Strategy: Link what the learner did and observed to a practical next step.
+
+Form: Task reflection.
+
+Effect: I can see what I learned. The learner tries the suggested change.
+
 Return strict JSON only.
 
 Rules:

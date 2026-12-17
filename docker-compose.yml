@@ -31,6 +31,31 @@ services:
     networks:
       - web
 
+  mostlearned-mcp:
+    profiles: [mcp]
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    expose:
+      - "8090"
+    environment:
+      LEARNER_JWT_ISSUER: ${LEARNER_JWT_ISSUER:-}
+      LEARNER_JWT_JWKS: ${LEARNER_JWT_JWKS:-}
+      MCP_SUPABASE_URL: ${MCP_SUPABASE_URL:-}
+      MCP_SUPABASE_ANON_KEY: ${MCP_SUPABASE_ANON_KEY:-}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+      MCP_AGENT_CORE_URL: http://agent-core:8080
+      MCP_BIND_HOST: 0.0.0.0
+      MCP_PORT: "8090"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8090/healthz]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - web
+
 networks:
   web:
     name: web

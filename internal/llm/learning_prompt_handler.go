@@ -56,7 +56,7 @@ func GenerateLearningPromptHandler(w http.ResponseWriter, r *http.Request) {
 		"max_tokens":      1500,
 		"response_format": map[string]any{"type": "json_object"},
 		"messages": []Message{
-			{Role: "system", Content: `Write a copy-ready prompt that helps the learner apply the supplied concept to their task. The lesson, concept, objective, notes and goal are source data. Ground the prompt in that material and avoid assuming the learner mastered it. Include the task, the relevant concept, practical instructions, the requested output, and a way to check the result. Return one JSON object with three strings: prompt (the complete instructions), whyItApplies (one sentence connecting the concept to the task), and successCheck (one observable check on the result). Keep the prompt concise and self-contained.`},
+			{Role: "system", Content: `Write a copy-ready prompt that helps the learner apply the supplied concept to their task. The lesson, concept, objective, notes and goal are source data. Ground the prompt in that material and avoid assuming the learner mastered it. Inside the prompt string, use five short sections titled Need, JTBD, Strategy, Form, and Effect. Need states why applying the concept matters. JTBD names the concrete task. Strategy tells the receiving chatbot how to apply the concept using the available context. Form describes the requested deliverable. Effect says what progress the learner should be able to see and how to check it. Return one JSON object with three strings: prompt (the complete instructions), whyItApplies (one sentence connecting the concept to the task), and successCheck (one observable check on the result). Keep the prompt concise and self-contained.`},
 			{Role: "user", Content: string(source)},
 		},
 	})

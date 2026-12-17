@@ -1,8 +1,10 @@
 package videos
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,9 +22,14 @@ type YouTubeClient struct {
 }
 
 type Video struct {
-	Title    string `json:"title"`
-	VideoID  string `json:"videoId"`
-	EmbedURL string `json:"embedUrl"`
+	Title           string `json:"title"`
+	VideoID         string `json:"videoId"`
+	EmbedURL        string `json:"embedUrl"`
+	WatchURL        string `json:"watchUrl"`
+	ThumbnailURL    string `json:"thumbnailUrl"`
+	Channel         string `json:"channel"`
+	Description     string `json:"description"`
+	RelevanceReason string `json:"relevanceReason,omitempty"`
 }
 
 func NewYouTubeClient(apiKey, baseURL string) *YouTubeClient {
@@ -66,20 +73,32 @@ func (c *YouTubeClient) BuildSearchURL(query string, maxResults int) (string, er
 
 // SearchVideos calls the YouTube API and returns a list of embeddable captioned videos
 func (c *YouTubeClient) SearchVideos(query string, maxResults int) ([]Video, error) {
+	return c.SearchVideosContext(context.Background(), query, maxResults)
+}
+
+func (c *YouTubeClient) SearchVideosContext(ctx context.Context, query string, maxResults int) ([]Video, error) {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return nil, fmt.Errorf("YouTube API key is not configured")
 	}
-	if c.HTTPClient == nil {
-		c.HTTPClient = &http.Client{Timeout: 15 * time.Second}
+	client := c.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	url, err := c.BuildSearchURL(query, maxResults)
+	if maxResults <= 0 || maxResults > 50 {
+		maxResults = 5
+	}
+	searchURL, err := c.BuildSearchURL(query, maxResults)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build search URL: %w", err)
 	}
 
-	resp, err := c.HTTPClient.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to call YouTube API: %w", err)
+		return nil, fmt.Errorf("failed to build YouTube request: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("YouTube search request failed")
 	}
 	defer resp.Body.Close()
 
@@ -94,7 +113,9 @@ func (c *YouTubeClient) SearchVideos(query string, maxResults int) ([]Video, err
 				VideoID string `json:"videoId"`
 			} `json:"id"`
 			Snippet struct {
-				Title string `json:"title"`
+				Title        string `json:"title"`
+				ChannelTitle string `json:"channelTitle"`
+				Description  string `json:"description"`
 			} `json:"snippet"`
 		} `json:"items"`
 	}
@@ -110,9 +131,13 @@ func (c *YouTubeClient) SearchVideos(query string, maxResults int) ([]Video, err
 			continue
 		}
 		videos = append(videos, Video{
-			Title:    item.Snippet.Title,
-			VideoID:  videoID,
-			EmbedURL: fmt.Sprintf("https://www.youtube.com/embed/%s", videoID),
+			Title:        html.UnescapeString(item.Snippet.Title),
+			VideoID:      videoID,
+			EmbedURL:     "https://www.youtube.com/embed/" + url.PathEscape(videoID),
+			WatchURL:     "https://www.youtube.com/watch?v=" + url.QueryEscape(videoID),
+			ThumbnailURL: "https://i.ytimg.com/vi/" + url.PathEscape(videoID) + "/mqdefault.jpg",
+			Channel:      html.UnescapeString(item.Snippet.ChannelTitle),
+			Description:  html.UnescapeString(item.Snippet.Description),
 		})
 		if len(videos) >= maxResults {
 			break

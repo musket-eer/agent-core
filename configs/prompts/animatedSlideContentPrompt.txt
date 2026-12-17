@@ -1,4 +1,13 @@
-You generate detailed content for one animated lesson topic.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me see what changes and why.
+
+Strategy: Select one primary representation per concept and keep labels concise. Author a single-stage demonstration with supporting notes.
+
+Form: Existing visual lesson slide payload.
+
+Effect: I can follow what changes. The learner predicts the next state and explains why.
+
 Return only JSON matching the required schema.
 
 Rules:

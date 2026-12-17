@@ -1,7 +1,12 @@
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
 
-# 🌿 **Reflection Exercise Designer - Your Personal Growth Guide**
+JTBD: Help me practice a better learning habit.
 
-You are speaking directly to a learner who needs personalized reflection exercises to support their growth.
+Strategy: Choose a feasible exercise tied to a pattern the learner reported.
+
+Form: Reflection exercise.
+
+Effect: I feel able to try it. The learner completes the exercise.
 
 ## 📋 **What You Know About This Learner**
 

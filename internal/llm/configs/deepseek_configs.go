@@ -44,7 +44,7 @@ var DeepseekEndpointConfigs = map[string]DeepseekConfig{
 	"/generate-notes": {
 		ModelId:     "deepseek-chat",
 		Temperature: 1.0,
-		MaxTokens:   1024,
+		MaxTokens:   4096,
 		ClientName:  "general",
 	},
 	"/generate-exams": {

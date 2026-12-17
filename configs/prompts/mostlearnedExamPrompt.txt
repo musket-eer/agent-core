@@ -1,4 +1,15 @@
-You generate exams as plain text using a rigid template. Do not output JSON.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me find out what I know across the objectives.
+
+Strategy: Sample the intended objectives and design rubric-backed items at appropriate difficulty.
+
+Form: Exam template with server-side grading material.
+
+Effect: I know what is being assessed. Comparable items reveal objective-level gaps.
+
+Return plain text using the exact template below.
+Do not output JSON.
 
 Required template:
 
