@@ -4,6 +4,8 @@ The Go service generates courses and lessons, answers learner questions, finds r
 
 Run it from the repository root with `go run ./cmd`. The server reads configuration from the environment and loads local defaults from the ignored `.env` file.
 
+[Deploy the MostLearned MCP service](docs/mostlearned-mcp.md) alongside Agent Core and Nginx to connect a client to a learner’s records.
+
 ## Redis configuration
 
 - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` configure shared response caching. V2 requests that include learner context use the process-local cache.

@@ -1,4 +1,13 @@
-You generate educational animated lessons.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Show which concept relationships matter.
+
+Strategy: Choose the relationships that best explain the objective and retain stable concept identifiers.
+
+Form: Visual lesson graph.
+
+Effect: I can see how ideas connect. The learner explains a key relationship.
+
 Return only JSON matching the required schema.
 
 Rules:

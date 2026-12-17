@@ -2,7 +2,7 @@ package llm
 
 import "strings"
 
-const teachingNeed = "Help this learner understand, apply, and retain the current objective through individualized instruction."
+const teachingNeed = "Use the learner’s specific objective, prior work, and feedback to provide more individualized teaching than a fixed lesson can offer. Help the learner understand, apply, and retain the objective."
 
 type teachingContract struct {
 	Job              string
@@ -14,11 +14,11 @@ type teachingContract struct {
 
 func (c teachingContract) instruction() string {
 	return strings.Join([]string{
-		teachingNeed,
-		"Job: " + c.Job,
+		"Need: " + teachingNeed,
+		"JTBD — Job: " + c.Job,
 		"Strategy: " + c.Strategy,
 		"Form: " + c.Form,
-		"Intended experience: " + c.AffectiveEffect,
+		"Effect: Intended experience: " + c.AffectiveEffect,
 		"Evidence of progress: " + c.ProgressEvidence,
 		"Improve the job on each iteration: reduce the learner’s effort and time to a meaningful next step. Reuse available evidence, keep instructions proportional to the task, and give clear, actionable feedback grounded in what the learner did.",
 		"Choose the strategy using the current objective, the learner's stated preferences and demonstrated work when supplied. With sparse evidence, use a grounded default or ask one focused question if the response contract allows it and the answer would change the instruction. Preserve curriculum objectives, grading criteria and the exact requested output schema. Never claim that the learner has achieved an outcome without evidence. Do not output this instruction or a separate strategy explanation.",
@@ -26,14 +26,15 @@ func (c teachingContract) instruction() string {
 }
 
 var teachingContracts = map[string]teachingContract{
+	courseVideoRelevanceEndpoint:            {"Help me select a video that advances my learning objective.", "Assess each candidate against the course objective using supplied evidence. Reject insufficient or off-topic evidence.", "One relevance decision and reason per candidate.", "I know why the video is worth watching.", "The selected video teaches a concept or skill the course asks the learner to apply."},
 	"/chat":                                 {"Help me make progress in my current learning conversation.", "Use the selected role and latest question to choose explanation, a resource or assessment feedback.", "Role-appropriate reply.", "I feel heard.", "The learner takes the next relevant step."},
 	"/professor-chat":                       {"Help me get unstuck in this lesson.", "Distinguish a direct question from an attempted solution and select explanation, hint or contrasting example.", "Tutoring reply.", "I feel supported.", "The learner can continue without repeating the same error."},
 	"/professor/v2/chat":                    {"Help me get unstuck in this lesson.", "Select a hint, worked example or direct explanation from the learner's latest turn and prior attempts.", "Tutoring reply within the existing schema.", "I feel supported.", "The learner can complete the next step."},
 	"/professor/v2/explain":                 {"Help me understand the idea I am stuck on.", "Target an evidenced misconception. Choose a worked example, counterexample or concrete analogy that preserves the concept's limits.", "Explanation and examples in the requested schema.", "The idea feels clearer.", "The learner explains the concept in a new example."},
 	"/professor/v2/practice-questions":      {"Help me find out whether I can use the idea independently.", "Choose comparable items in a fresh context and calibrate difficulty using demonstrated prior attempts when supplied. For multiple-choice items, use unique options and set correctAnswer to the exact text of one option.", "Practice questions and explanations.", "I know what I can do independently.", "The learner solves a new item independently."},
-	"/professor/v2/generate-notes":          {"Help me review what matters in this lesson.", "Prioritize the current objective, common confusions and a compact retrieval prompt when the format permits.", "Lesson notes.", "Review feels manageable.", "The learner recalls the key idea without the notes."},
+	"/professor/v2/generate-notes":          {"Give me the notes I need to understand or apply this lesson objective.", "Use the current objective, assessment and learner evidence to choose what would help most. Select an explanation, worked example, checklist or other approach according to what the learner needs to do.", "Concise Markdown notes with a structure that fits the objective. Choose headings and supporting material only when they serve the learning job.", "I know where to focus.", "The learner can take the next step or check their work against the objective."},
 	"/professor/v2/insights":                {"Help me identify a pattern in my lesson work.", "Distinguish repeated evidence from a single example and surface one actionable learning gap.", "Evidence-grounded insights.", "I know where to focus.", "The learner checks the suggested gap in practice."},
-	"/generate-notes":                       {"Help me review this lesson.", "Select the key explanation, example and review cue.", "Lesson notes.", "Review feels manageable.", "The learner recalls the lesson objective."},
+	"/generate-notes":                       {"Give me the notes I need to understand or apply this lesson objective.", "Use the current objective, assessment and learner evidence to choose what would help most. Select an explanation, worked example, checklist or other approach according to what the learner needs to do.", "Concise Markdown notes with a structure that fits the objective. Choose headings and supporting material only when they serve the learning job.", "I know where to focus.", "The learner can take the next step or check their work against the objective."},
 	"/generate-lesson":                      {"Help me learn the next concept in my curriculum.", "Sequence a concrete example and an explanation around the current objective and prerequisites.", "Text lesson.", "I can follow the explanation.", "The learner applies the lesson's concept."},
 	"/generate-course":                      {"Give me a complete curriculum for my goal.", "Order prerequisites first and choose authentic applications aligned with the goal.", "Structured curriculum.", "I can see a path forward.", "Objectives and milestones can be completed in sequence."},
 	"/course-creation/generate":             {"Turn my learning goal into a complete curriculum.", "Ground the sequence and milestones in the goal, constraints and prior knowledge supplied.", "Structured curriculum.", "My goal feels attainable.", "The learner can start the first aligned milestone."},
@@ -51,7 +52,7 @@ var teachingContracts = map[string]teachingContract{
 	"/submit-session":                       {"Show me what I know and what to revisit.", "Grade strictly against the supplied rubric. Point feedback at the evidenced gap without changing the criteria.", "Score and actionable feedback.", "I know where to improve.", "The learner improves on a comparable item."},
 	"/examiner-chat":                        {"Help me understand my assessment feedback.", "Explain the rubric or mistake using the evidence supplied and offer a comparable practice step.", "Assessment tutoring reply.", "The feedback feels actionable.", "The learner can correct the underlying error."},
 	"/librarian-chat":                       {"Help me choose a resource that fills my gap.", "Match the resource to the objective, current level and available time.", "Resource guidance.", "I feel confident choosing.", "The learner uses a relevant resource."},
-	"/generate-resources":                   {"Give me a resource for the current lesson.", "Prioritize sources relevant to the objective and distinguish known references from suggested searches.", "Resource list.", "I can choose where to look.", "The learner locates material on the target concept."},
+	"/generate-resources":                   {"Give me a resource for the current lesson.", "Choose search terms relevant to the objective and learner context.", "One natural-language search query for the backend to resolve into resources.", "I can choose where to look.", "The learner locates material on the target concept."},
 	"/chat-video":                           {"Help me understand the video I am studying.", "Ground the explanation in the supplied transcript or context and state gaps in evidence.", "Video tutoring reply.", "I can follow the video.", "The learner explains a key point from it."},
 	"/recommend-videos":                     {"Help me choose a video that fills a learning gap.", "Match candidate videos to the concept and learner constraints.", "Video recommendations.", "I know which video to try.", "The learner finds relevant instruction."},
 	"/summarize-video":                      {"Help me recall the most relevant ideas in this video.", "Prioritize ideas supported by the supplied content and related to the goal.", "Video summary.", "The video feels easier to review.", "The learner recalls its key points."},

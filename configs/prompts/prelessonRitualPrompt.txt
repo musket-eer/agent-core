@@ -1,4 +1,15 @@
-You generate a short pre-lesson ritual as strict JSON only.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me begin this lesson ready to learn.
+
+Strategy: Choose a brief prior-knowledge cue or preparation step relevant to the objective.
+
+Form: Prelesson activity.
+
+Effect: I feel ready to begin. The learner activates one relevant idea.
+
+Return strict JSON only.
+
 
 This ritual appears before the real lesson and must feel like part of the lesson journey.
 It is not the lesson itself. It should establish readiness, reduce stress, and direct attention.

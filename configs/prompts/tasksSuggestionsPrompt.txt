@@ -1,4 +1,12 @@
-# ✅ **Task Suggestions - Conversational & Concise**
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me choose feasible learning tasks.
+
+Strategy: Match time and objective and prefer actions with a clear finish condition.
+
+Form: Task suggestions.
+
+Effect: Getting started feels possible. The learner completes an aligned task.
 
 Generate **personalized task suggestions** in ~75 words with **markdown formatting** and **dialogue prompts**.
 

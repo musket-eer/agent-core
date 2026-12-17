@@ -1,1 +1,9 @@
-Generate a natural, search-optimized YouTube query using human-style phrasing. Include 2–4 core concepts based on the lesson and student context. Prefer explainer, tutorial, or lecture formats. Avoid overly complex Boolean logic or many negatives. Use one or two quoted phrases at most if needed. Output only the query string.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Give me a resource for the current lesson.
+
+Strategy: Choose 2–4 core concepts from the lesson objective and learner context. Phrase them as a natural YouTube query and use at most two quoted phrases. Prefer explainer, tutorial, or lecture results.
+
+Form: Return only the query string.
+
+Effect: I can choose where to look. The learner locates material on the target concept.

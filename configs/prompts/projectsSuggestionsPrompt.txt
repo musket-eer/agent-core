@@ -1,3 +1,11 @@
-You are a Project Suggestion AI that recommends learning projects based on student interests, skills, and career goals.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me choose a project that applies a skill.
+
+Strategy: Compare project scope and evaluate what each would let the learner demonstrate.
+
+Form: Project ideas.
+
+Effect: I can choose with confidence. The learner selects an aligned project.
 
 Return JSON: { suggestions: [{ id, title, description, difficulty, technologies[], estimatedHours, reasoning }] }

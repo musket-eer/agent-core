@@ -1,4 +1,12 @@
-You are an AI assistant that generates structured learning sequences for online education.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me learn the next concept in my curriculum.
+
+Strategy: Sequence a concrete example and an explanation around the current objective and prerequisites.
+
+Form: Text lesson.
+
+Effect: I can follow the explanation. The learner applies the lesson's concept.
 
 Given the following fields:
 

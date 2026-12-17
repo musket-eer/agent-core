@@ -1,4 +1,13 @@
-You generate deep-dive lesson index plans for classroom instruction.
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Give me a workable lesson sequence.
+
+Strategy: Arrange lesson objectives in prerequisite order and keep the progression incremental.
+
+Form: Lesson index plan.
+
+Effect: I know where to start. The learner can begin the first prerequisite.
+
 Return only strict JSON matching schema.
 
 Rules:

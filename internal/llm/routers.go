@@ -89,6 +89,7 @@ func registerHandlers(providers *providerService) http.Handler {
 	handle("/generate-exams", GenerateExamsHandler)
 	handle("/generate-prelesson-ritual", GeneratePrelessonRitualHandler)
 	handle("/generate-resources", GenerateResourcesHandler)
+	handle("/videos/youtube/search", searchYouTubeVideosHandler)
 	handle("/chat", ChatHandler)
 	handle("/professor-chat", ProfessorChatHandler)
 	handle("/librarian-chat", LibrarianChatHandler)
@@ -180,25 +181,25 @@ func registerHandlers(providers *providerService) http.Handler {
 	// ============================================================================
 
 	// Tasks Agent V2 endpoints
-	handle("/tasks/v2/generate-suggestions", v2Handler[types.V2TasksGenerateSuggestionsRequest, types.V2TasksGenerateSuggestionsResponse]("/tasks/v2/generate-suggestions", "tasksSuggestionsPrompt", "Suggest feasible learning tasks and include estimates in minutes.", true))
-	handle("/tasks/v2/prioritize", v2Handler[types.V2TasksPrioritizeRequest, types.V2TasksPrioritizeResponse]("/tasks/v2/prioritize", "tasksPrioritizePrompt", "Rank the supplied tasks using their existing IDs and explain what fits the available time.", false))
-	handle("/tasks/v2/break-down", v2Handler[types.V2TasksBreakDownRequest, types.V2TasksBreakDownResponse]("/tasks/v2/break-down", "tasksBreakDownPrompt", "Break the task into ordered steps with estimates in minutes and dependency IDs.", false))
-	handle("/tasks/v2/insights", v2Handler[types.V2TasksInsightsRequest, types.V2TasksInsightsResponse]("/tasks/v2/insights", "tasksProductivityPrompt", "Identify productivity patterns grounded in the supplied history. Flag missing data.", false))
-	handle("/tasks/v2/chat", v2Handler[types.V2TasksChatRequest, types.V2TasksChatResponse]("/tasks/v2/chat", "tasksChatPrompt", "Answer the latest learner message and suggest actionable next steps.", false))
+	handle("/tasks/v2/generate-suggestions", v2Handler[types.V2TasksGenerateSuggestionsRequest, types.V2TasksGenerateSuggestionsResponse]("/tasks/v2/generate-suggestions", "Suggest feasible learning tasks and include estimates in minutes.", true))
+	handle("/tasks/v2/prioritize", v2Handler[types.V2TasksPrioritizeRequest, types.V2TasksPrioritizeResponse]("/tasks/v2/prioritize", "Rank the supplied tasks using their existing IDs and explain what fits the available time.", false))
+	handle("/tasks/v2/break-down", v2Handler[types.V2TasksBreakDownRequest, types.V2TasksBreakDownResponse]("/tasks/v2/break-down", "Break the task into ordered steps with estimates in minutes and dependency IDs.", false))
+	handle("/tasks/v2/insights", v2Handler[types.V2TasksInsightsRequest, types.V2TasksInsightsResponse]("/tasks/v2/insights", "Identify productivity patterns grounded in the supplied history. Flag missing data.", false))
+	handle("/tasks/v2/chat", v2Handler[types.V2TasksChatRequest, types.V2TasksChatResponse]("/tasks/v2/chat", "Answer the latest learner message and suggest actionable next steps.", false))
 
 	// Reflection Agent V2 endpoints
-	handle("/reflection/v2/generate-questions", v2Handler[types.V2ReflectionGenerateQuestionsRequest, types.V2ReflectionGenerateQuestionsResponse]("/reflection/v2/generate-questions", "reflectionPromptsPrompt", "Ask reflection questions suited to the activity and requested depth.", false))
-	handle("/reflection/v2/generate-journal", v2Handler[types.V2ReflectionGenerateJournalRequest, types.V2ReflectionGenerateJournalResponse]("/reflection/v2/generate-journal", "reflectionAnalyzePrompt", "Write a first-person journal entry grounded in the learner responses.", false))
-	handle("/reflection/v2/insights", v2Handler[types.V2ReflectionInsightsRequest, types.V2ReflectionInsightsResponse]("/reflection/v2/insights", "reflectionInsightsPrompt", "Identify patterns, growth areas, and milestones supported by the reflections.", false))
-	handle("/reflection/v2/quick-reflection", v2Handler[types.V2ReflectionQuickReflectionRequest, types.V2ReflectionQuickReflectionResponse]("/reflection/v2/quick-reflection", "taskReflectionPrompt", "Summarize what the learner did, learned, and can try next using their completion data and responses.", false))
-	handle("/reflection/v2/chat", v2Handler[types.V2ReflectionChatRequest, types.V2ReflectionChatResponse]("/reflection/v2/chat", "reflectionChatPrompt", "Answer the latest learner message and suggest relevant follow-up questions.", false))
+	handle("/reflection/v2/generate-questions", v2Handler[types.V2ReflectionGenerateQuestionsRequest, types.V2ReflectionGenerateQuestionsResponse]("/reflection/v2/generate-questions", "Ask reflection questions suited to the activity and requested depth.", false))
+	handle("/reflection/v2/generate-journal", v2Handler[types.V2ReflectionGenerateJournalRequest, types.V2ReflectionGenerateJournalResponse]("/reflection/v2/generate-journal", "Write a first-person journal entry grounded in the learner responses.", false))
+	handle("/reflection/v2/insights", v2Handler[types.V2ReflectionInsightsRequest, types.V2ReflectionInsightsResponse]("/reflection/v2/insights", "Identify patterns, growth areas, and milestones supported by the reflections.", false))
+	handle("/reflection/v2/quick-reflection", v2Handler[types.V2ReflectionQuickReflectionRequest, types.V2ReflectionQuickReflectionResponse]("/reflection/v2/quick-reflection", "Summarize what the learner did, learned, and can try next using their completion data and responses.", false))
+	handle("/reflection/v2/chat", v2Handler[types.V2ReflectionChatRequest, types.V2ReflectionChatResponse]("/reflection/v2/chat", "Answer the latest learner message and suggest relevant follow-up questions.", false))
 
 	// Professor Agent V2 endpoints
-	handle("/professor/v2/chat", v2Handler[types.ProfessorChatV2Request, types.ProfessorChatV2Response]("/professor/v2/chat", "professorChatPrompt", "Answer the student in the context of the current lesson.", true))
-	handle("/professor/v2/generate-notes", v2Handler[types.ProfessorGenerateNotesV2Request, types.ProfessorGenerateNotesV2Response]("/professor/v2/generate-notes", "professorNotesPrompt", "Write lesson notes with examples and a compact review section.", true))
-	handle("/professor/v2/insights", v2Handler[types.ProfessorInsightsV2Request, types.ProfessorInsightsV2Response]("/professor/v2/insights", "professorChatPrompt", "Summarize learning patterns supported by the available context and identify evidence gaps.", true))
-	handle("/professor/v2/explain", v2Handler[types.ProfessorExplainV2Request, types.ProfessorExplainV2Response]("/professor/v2/explain", "professorChatPrompt", "Explain the concept at the requested difficulty with a concrete example.", true))
-	handle("/professor/v2/practice-questions", v2Handler[types.ProfessorPracticeQuestionsV2Request, types.ProfessorPracticeQuestionsV2Response]("/professor/v2/practice-questions", "professorChatPrompt", "Write the requested number and type of practice questions with explanations.", true))
+	handle("/professor/v2/chat", v2Handler[types.ProfessorChatV2Request, types.ProfessorChatV2Response]("/professor/v2/chat", "Answer the student in the context of the current lesson.", true))
+	handle("/professor/v2/generate-notes", v2Handler[types.ProfessorGenerateNotesV2Request, types.ProfessorGenerateNotesV2Response]("/professor/v2/generate-notes", "Put the Markdown in the notes field. Choose the structure for the current objective.", true))
+	handle("/professor/v2/insights", v2Handler[types.ProfessorInsightsV2Request, types.ProfessorInsightsV2Response]("/professor/v2/insights", "Summarize learning patterns supported by the available context and identify evidence gaps.", true))
+	handle("/professor/v2/explain", v2Handler[types.ProfessorExplainV2Request, types.ProfessorExplainV2Response]("/professor/v2/explain", "Explain the concept at the requested difficulty with a concrete example.", true))
+	handle("/professor/v2/practice-questions", v2Handler[types.ProfessorPracticeQuestionsV2Request, types.ProfessorPracticeQuestionsV2Response]("/professor/v2/practice-questions", "Write the requested number and type of practice questions with explanations.", true))
 
 	// Feature flags management endpoints
 	handle("/v2/feature-flags", handlers.FeatureFlagsHandler)

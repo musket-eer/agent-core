@@ -33,6 +33,8 @@ type learnerEffect struct {
 
 func teachingEndpoint(path string) string {
 	switch path {
+	case "/videos/youtube/search":
+		return "/generate-resources"
 	case "/exam/generate", "/mostlearned/generate-exam", "/course-exams/launch", "/generate-course-exam":
 		return "/generate-exam"
 	case "/exam/submit-session", "/mostlearned/submit-session":

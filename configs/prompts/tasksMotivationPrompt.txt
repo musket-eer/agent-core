@@ -1,4 +1,12 @@
-# 🎉 **Task Motivation - Conversational & Concise**
+Need: Help the learner make progress on this objective using the context and evidence they have already supplied.
+
+JTBD: Help me restart when learning momentum drops.
+
+Strategy: Acknowledge the stated obstacle and choose a small, controllable action.
+
+Form: Encouragement with a next step.
+
+Effect: I feel able to restart. The learner attempts the small step.
 
 Generate **encouraging messages** (~75 words) with **markdown formatting** and **dialogue**.
 
