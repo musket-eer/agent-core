@@ -61,3 +61,20 @@ mcp_post '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersi
 mcp_post '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 mcp_post '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 ```
+
+## ChatGPT OAuth connection check
+
+The optional OAuth connection check lives at `/mcp/oauth`. It leaves the token-based learning tools at `/mcp` available for existing clients. The OAuth route exposes only `connection_status`, which verifies account linking without returning learning records.
+
+Before enabling the route, deploy the MostLearned `/oauth/consent` page and register a dedicated Supabase OAuth client using the exact redirect URI shown by ChatGPT. Add these settings to MCP:
+
+| Environment variable | Value |
+| --- | --- |
+| `MCP_OAUTH_RESOURCE` | `https://api.mostlearned.xyz/mcp/oauth` |
+| `MCP_OAUTH_CLIENT_ID` | The ID of the dedicated registered OAuth client |
+
+The shared learner issuer and signing keys must match the Supabase authorization server. Configure Supabase to issue a signed token with a single audience equal to `MCP_OAUTH_RESOURCE`, the registered `client_id`, and a custom `mcp_scope` claim equal to `mcp:connect`. If the issuer does not mint a resource-specific audience itself, use the Supabase Custom Access Token Hook to set the audience and permission for this client only. Preserve the existing claims and behavior for ordinary app sign-in and other clients. See the [token hook example](snippets/mostlearned-mcp-oauth-token-hook.sql). The OAuth client requests the Supabase `openid` scope.
+
+The updated Nginx include exposes protected resource metadata at `/.well-known/oauth-protected-resource/mcp/oauth`. An unauthenticated POST to the OAuth route should return `401` with a `WWW-Authenticate` header pointing to that metadata URL. After linking, `connection_status` should report a successful connection.
+
+Learning data tools need a separate downstream authorization design before they can be exposed on the OAuth route. The service does not forward the incoming MCP OAuth token to Supabase REST or Agent Core.
