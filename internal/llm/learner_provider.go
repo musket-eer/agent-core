@@ -85,9 +85,8 @@ var externalHTTP = &http.Client{
 }
 
 func newProviderService() *providerService {
-	supabaseURL := strings.TrimRight(os.Getenv("SUPABASE_URL"), "/")
-	publicKey := os.Getenv("SUPABASE_ANON_KEY")
 	service := &providerService{
+		authenticate: newLearnerAuthenticator(os.Getenv("LEARNER_JWT_ISSUER"), os.Getenv("LEARNER_JWT_JWKS")),
 		models: map[string]string{
 			"openai":    strings.TrimSpace(os.Getenv("LEARNER_OPENAI_MODEL")),
 			"anthropic": strings.TrimSpace(os.Getenv("LEARNER_ANTHROPIC_MODEL")),
@@ -101,41 +100,6 @@ func newProviderService() *providerService {
 	if err == nil && len(key) == 32 {
 		block, _ := aes.NewCipher(key)
 		service.seal, _ = cipher.NewGCM(block)
-	}
-	service.authenticate = func(ctx context.Context, bearer string) (string, error) {
-		if supabaseURL == "" || publicKey == "" {
-			return "", connectionError("AUTH_UNAVAILABLE", "Sign-in verification is unavailable", http.StatusServiceUnavailable)
-		}
-		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, supabaseURL+"/auth/v1/user", nil)
-		if err != nil {
-			return "", connectionError("AUTH_UNAVAILABLE", "Sign-in verification is unavailable", 503)
-		}
-		req.Header.Set("Authorization", "Bearer "+bearer)
-		req.Header.Set("apikey", publicKey)
-		res, err := externalHTTP.Do(req)
-		if err != nil {
-			return "", connectionError("AUTH_UNAVAILABLE", "Sign-in verification is unavailable", 503)
-		}
-		defer res.Body.Close()
-		if res.StatusCode >= 500 || res.StatusCode == 429 {
-			return "", connectionError("AUTH_UNAVAILABLE", "Sign-in verification is unavailable", 503)
-		}
-		if res.StatusCode != http.StatusOK {
-			return "", connectionError("SIGN_IN_REQUIRED", "Sign in again", 401)
-		}
-		var user struct {
-			ID string `json:"id"`
-		}
-		if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&user) != nil {
-			return "", connectionError("AUTH_UNAVAILABLE", "Sign-in verification is unavailable", 503)
-		}
-		id, err := uuid.Parse(user.ID)
-		if err != nil {
-			return "", connectionError("SIGN_IN_REQUIRED", "Sign in again", 401)
-		}
-		return id.String(), nil
 	}
 	return service
 }
