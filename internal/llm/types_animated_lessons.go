@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"agent-core/internal/lessonharness"
 )
 
 type AnimatedLessonRequest struct {
@@ -117,6 +119,7 @@ type AnimatedSlideContentRequest struct {
 }
 
 type AnimatedSlideContentResponse struct {
+	ExecutedArtifact   *lessonharness.Result   `json:"executedArtifact,omitempty"`
 	TopicID            string                  `json:"topicId"`
 	Explanation        string                  `json:"explanation"`
 	KeyPoints          []string                `json:"keyPoints"`

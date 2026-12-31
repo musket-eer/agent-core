@@ -132,6 +132,7 @@ func registerHandlers(providers *providerService) http.Handler {
 	handle("/courses/chat", CourseChatHandler)
 	handle("/lessons/animated-knowledge-graph", GenerateAnimatedKnowledgeGraphHandler)
 	handle("/lessons/animated-slide-content", GenerateAnimatedSlideContentHandler)
+	handle("/lessons/artifacts/execute", lessonArtifactExecutionHandler)
 	handle("/lessons/animated-slide-scene-content", GenerateAnimatedSlideSceneContentHandler)
 	handle("/animated-video/tree-slide", GenerateAnimatedTreeSlideHandler)
 	handle("/animated-video/node-content", GenerateAnimatedNodeContentHandler)

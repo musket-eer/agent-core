@@ -632,7 +632,7 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 	policy := resolveSlideValidationPolicy(req, requireSceneEndpoint)
 
 	cachePayload, _ := json.Marshal(req)
-	cacheKey := learnerCacheKey(r.Context(), endpoint+":"+string(cachePayload))
+	cacheKey := learnerCacheKey(r.Context(), endpoint+":lesson-harness-v1:"+string(cachePayload))
 	writeHit := func() bool {
 		cached, found, _ := cache.Get().CheckByPayload(cacheKey)
 		var response AnimatedSlideContentResponse
@@ -782,7 +782,7 @@ func generateAnimatedSlideContent(ctx context.Context, req AnimatedSlideContentR
 
 	seed := stableSeedFromSlideRequest(req)
 	systemPrompt := loadAnimatedSlideSystemPrompt()
-	userPrompt := buildAnimatedSlideUserPrompt(req)
+	userPrompt := buildAnimatedSlideUserPrompt(req) + lessonExecutionPrompt
 
 	payload := map[string]interface{}{
 		"temperature": 0.2,
@@ -907,6 +907,14 @@ func parseAndValidateAnimatedSlideOutput(raw string, expectedTopicID string, pol
 	normalizeDemoPlan(&resp, &sanitized)
 	resolveSingleModality(&resp, &sanitized)
 	errs := validateAnimatedSlideContentResponse(resp, expectedTopicID, policy)
+	if execution, exists := decoded["execution"]; exists && execution != nil {
+		artifact, err := executeLessonArtifact(execution)
+		if err != nil {
+			errs = append(errs, "execution: "+err.Error()+"; correct or omit the optional execution request")
+		} else {
+			resp.ExecutedArtifact = &artifact
+		}
+	}
 	return resp, errs, nil, sanitized
 }
 
@@ -2060,6 +2068,7 @@ func sanitizeAnimatedSlideWhitelist(raw map[string]interface{}) (AnimatedSlideCo
 		"pedagogicalDiagram": {},
 		"canvas":             {},
 		"scene":              {},
+		"execution":          {},
 	}
 	for k := range raw {
 		if _, ok := allowedKeys[k]; !ok {
