@@ -374,7 +374,7 @@ func validateGenerateProjectPromptRequest(routePath string, req GenerateProjectP
 }
 
 func requiresGraphSourcePrompts(routePath string) bool {
-	return strings.TrimSpace(routePath) == "/api/prompts/generate-from-graph"
+	return strings.TrimSpace(routePath) == "/api/prompts/generate-from-graph" || strings.TrimSpace(routePath) == "/api/prompt-graph"
 }
 
 func resolveProjectPromptAsset(promptType string, mode string) (projectPromptAsset, error) {

@@ -7,11 +7,14 @@ package types
 // ProfessorChatV2Request represents a chat request to the Professor agent
 type ProfessorChatV2Request struct {
 	V2BaseRequest
-	LessonTitle    string                 `json:"lessonTitle"`
-	StudentMessage string                 `json:"studentMessage"`
-	CourseDetails  map[string]interface{} `json:"courseDetails"`
-	StudentProfile map[string]interface{} `json:"studentProfile"`
-	Notes          string                 `json:"notes,omitempty"`
+	ActivityID      string                 `json:"activityId,omitempty"`
+	LessonObjective string                 `json:"lessonObjective,omitempty"`
+	ChatHistory     []interface{}          `json:"chatHistory,omitempty"`
+	LessonTitle     string                 `json:"lessonTitle"`
+	StudentMessage  string                 `json:"studentMessage"`
+	CourseDetails   map[string]interface{} `json:"courseDetails"`
+	StudentProfile  map[string]interface{} `json:"studentProfile"`
+	Notes           string                 `json:"notes,omitempty"`
 }
 
 // ProfessorChatV2Response represents the chat response
