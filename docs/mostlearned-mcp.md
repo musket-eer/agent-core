@@ -1,6 +1,6 @@
 # Deploy the MostLearned MCP service
 
-MostLearned MCP runs on the existing Docker `web` network with Agent Core and Nginx. Clients connect to `/mcp` on the existing HTTPS API host. The MCP container uses port `8090` inside Docker and needs no host port or volume. It reads the learner’s records through Supabase using the learner’s access token.
+MostLearned MCP runs on the existing Docker `web` network with Agent Core and Nginx. Clients connect to `/mcp` on the existing HTTPS API host. The MCP container uses port `8090` inside Docker and needs no host port. Before starting the MCP profile, provision the read-only Supabase root certificate described in [the deployment guide](chatgpt-learning.md#database-certificate). It reads the learner’s records through Supabase using the learner’s access token.
 
 ## Configure and start
 

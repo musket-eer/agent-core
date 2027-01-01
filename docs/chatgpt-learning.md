@@ -2,6 +2,19 @@
 
 The existing ChatGPT URL remains https://api.mostlearned.xyz/mcp/oauth. The existing connection check works without a database connection. Keep the registered OAuth client, callback and Supabase token hook in place. The client ID in the migrations must match MCP_OAUTH_CLIENT_ID and the hook. Change the public ID in all migrations before installing into a different project.
 
+## Database certificate
+
+Before starting the Compose MCP profile, download the project CA from Supabase Database Settings under SSL Configuration. Save it as `supabase-ca.crt` beside `docker-compose.yml`, readable by container UID 65534. Keep it on the server across releases. Fresh checkouts need this file even for connection-only Compose deployments. The main API alone does not require it.
+
+Compose mounts the file read-only and sets `PGSSLROOTCERT` for the PostgreSQL driver. Keep `sslmode=verify-full` in the URL. A missing file prevents MCP startup. Before restarting, verify the CA and hostname with the actual pooler hostname from the project.
+
+```sh
+host=aws-0-us-west-1.pooler.supabase.com
+openssl s_client -starttls postgres -connect "$host:5432" -servername "$host" -verify_hostname "$host" -verify_return_error -CAfile ./supabase-ca.crt </dev/null
+```
+
+After replacing the certificate, recreate the MCP container to refresh its file mount. Confirm access with a live `list_courses` call. The HTTP health endpoint alone does not check database connectivity.
+
 ## Release order
 
 1. Apply the landing-page migrations 20270107_chatgpt_read.sql, 20270108_chatgpt_learning.sql, then 20270109_chatgpt_agents.sql once, after the existing Human School, Agent School and 20270106 evaluations schema. Alternatively use the combined chatgpt_learning_install.sql once. The installer creates a database role and requires administrative privileges. Do not expose mcp_bridge through PostgREST.

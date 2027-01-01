@@ -3,3 +3,4 @@
 .git
 api.log
 curl_test_log_*.txt
+supabase-ca.crt

@@ -41,7 +41,15 @@ services:
       dockerfile: Dockerfile.mcp
     expose:
       - "8090"
+    volumes:
+      - type: bind
+        source: ./supabase-ca.crt
+        target: /certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
+      PGSSLROOTCERT: /certs/supabase-ca.crt
       LEARNER_JWT_ISSUER: ${LEARNER_JWT_ISSUER:-}
       LEARNER_JWT_JWKS: ${LEARNER_JWT_JWKS:-}
       AGENT_SCHOOL_ENABLED: ${AGENT_SCHOOL_ENABLED:-true}
