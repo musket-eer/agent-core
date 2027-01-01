@@ -18,22 +18,23 @@ import (
 
 type callFunc func(context.Context, string, string, json.RawMessage) (json.RawMessage, error)
 
-func Open(dsn, client string) ([]mcp.Tool, func(), error) {
-	noop := func() {}
+func Open(dsn, client string) ([]mcp.Tool, *sql.DB, error) {
+
 	if dsn == "" {
-		return nil, noop, nil
+		return nil, nil, nil
 	}
 	u, err := url.Parse(dsn)
-	if err != nil || u.Scheme != "postgres" || u.Hostname() == "" || strings.SplitN(u.User.Username(), ".", 2)[0] != "mostlearned_mcp" || u.Query().Get("sslmode") != "verify-full" || len(u.Query()) != 1 || len(u.Query()["sslmode"]) != 1 || client == "" {
-		return nil, noop, errors.New("configure MCP_DATABASE_URL with dedicated mostlearned_mcp role, sslmode=verify-full and registered OAuth client")
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" || strings.SplitN(u.User.Username(), ".", 2)[0] != "mostlearned_mcp" || u.Query().Get("sslmode") != "verify-full" || len(u.Query()) != 1 || len(u.Query()["sslmode"]) != 1 || client == "" {
+		return nil, nil, errors.New("configure MCP_DATABASE_URL with dedicated mostlearned_mcp role, sslmode=verify-full and registered OAuth client")
 	}
-	db, err := sql.Open("postgres", dsn)
+	u.RawQuery = "sslmode=verify-full&connect_timeout=2"
+	db, err := sql.Open("postgres", u.String())
 	if err != nil {
-		return nil, noop, errors.New("invalid MCP database configuration")
+		return nil, nil, errors.New("invalid MCP database configuration")
 	}
 	db.SetMaxOpenConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
-	return catalogue(database(db, client)), func() { db.Close() }, nil
+	return catalogue(database(db, client)), db, nil
 }
 
 func database(db *sql.DB, client string) callFunc {
@@ -42,8 +43,13 @@ func database(db *sql.DB, client string) callFunc {
 		defer cancel()
 		var result []byte
 		err := db.QueryRowContext(ctx, "select mcp_bridge.invoke($1::uuid,$2,$3,$4::jsonb)", actor, client, action, string(args)).Scan(&result)
-		if err != nil || len(result) > 2<<20 {
-			return nil, errors.New("MostLearned could not complete this action. Check permissions or retry.")
+		if err != nil {
+			reportFailure(action, err)
+			return nil, errors.New("MostLearned could not reach the learning database. Retry or contact support.")
+		}
+		if len(result) > 2<<20 {
+			reportFailure(action, errTooLarge)
+			return nil, errors.New("This result exceeds the response size limit.")
 		}
 		return result, nil
 	}

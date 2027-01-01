@@ -13,7 +13,7 @@ host=aws-0-us-west-1.pooler.supabase.com
 openssl s_client -starttls postgres -connect "$host:5432" -servername "$host" -verify_hostname "$host" -verify_return_error -CAfile ./supabase-ca.crt </dev/null
 ```
 
-After replacing the certificate, recreate the MCP container to refresh its file mount. Confirm access with a live `list_courses` call. The HTTP health endpoint alone does not check database connectivity.
+After replacing the certificate, recreate the MCP container to refresh its file mount. Confirm access with a live `list_courses` call. With MCP_DATABASE_URL set, /healthz checks database connectivity, the dedicated role and bridge privileges. It does not access any learner records. A 503 indicates readiness failure. Inspect the mcp_database_failure log category for diagnostics.
 
 ## Release order
 
@@ -36,3 +36,14 @@ After replacing the certificate, recreate the MCP container to refresh its file 
 ## Verification
 
 Use a disposable Postgres database with local/agent_school_bootstrap.sql, Agent School migrations through 20270104, evaluations 20270106 and the three connector migrations. Storage 20270105 is independent. Set MCP_TEST_DSN to this disposable database only. The integration fixtures create temporary test data and application tables inside rolled-back transactions and assume no Human School tables already exist. Run `go test -count=1 ./...` in agent-core. Without MCP_TEST_DSN database tests skip. Run the frontend unit suite and production build separately.
+
+## Deployment regression checks
+
+Run from Agent Core with Docker, Go, Python 3, OpenSSL 3 and a sibling ai-university-landing-page checkout. To use a different checkout, pass the backend directory as the script's first argument.
+
+```sh
+docker build -f Dockerfile.mcp -t mostlearned-mcp:test .
+MCP_TEST_IMAGE=mostlearned-mcp:test scripts/test-chatgpt-deployment.sh
+```
+
+This checks Compose wiring, runs the OAuth and bridge tests on disposable PostgreSQL 17, then starts the image against a TLS endpoint with a temporary certificate. It skips the unrelated Supabase Storage migration. The script uses a minimal local Human School fixture. It cannot verify live Supabase configuration.

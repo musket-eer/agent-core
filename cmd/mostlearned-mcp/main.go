@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -64,6 +65,10 @@ func run() error {
 	}
 	mux.Handle(mcp.Path, mcp.NewHandler(authenticate, tools, origins...))
 	resource, clientID := os.Getenv("MCP_OAUTH_RESOURCE"), os.Getenv("MCP_OAUTH_CLIENT_ID")
+	var database *sql.DB
+	if os.Getenv("MCP_DATABASE_URL") != "" && clientID == "" {
+		return errors.New("MCP_DATABASE_URL requires MCP_OAUTH_CLIENT_ID")
+	}
 	if resource != "" || clientID != "" {
 		// Discovery can precede registration. A nil verifier rejects every bearer.
 		var verify mcp.Authenticator
@@ -75,11 +80,14 @@ func run() error {
 				return fmt.Errorf("configure MCP OAuth authentication: %w", err)
 			}
 		}
-		linked, closeDB, err := chatgpt.Open(os.Getenv("MCP_DATABASE_URL"), clientID)
+		linked, db, err := chatgpt.Open(os.Getenv("MCP_DATABASE_URL"), clientID)
 		if err != nil {
 			return err
 		}
-		defer closeDB()
+		if db != nil {
+			database = db
+			defer db.Close()
+		}
 		if !agentschool.Enabled() {
 			linked = chatgpt.HumanOnly(linked)
 		}
@@ -90,9 +98,7 @@ func run() error {
 		mux.Handle(mcp.OAuthPath, oauth)
 		mux.Handle(mcp.OAuthMetadataPath, oauth)
 	}
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
+	mux.Handle("GET /healthz", chatgpt.Health(database))
 	server := &http.Server{
 		Addr:              net.JoinHostPort(host, port),
 		Handler:           mux,
