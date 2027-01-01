@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"agent-core/internal/agentschool"
+	"agent-core/internal/chatgpt"
 	"agent-core/internal/llm"
 	"agent-core/internal/mcp"
 	"agent-core/internal/mcprecords"
@@ -74,7 +75,15 @@ func run() error {
 				return fmt.Errorf("configure MCP OAuth authentication: %w", err)
 			}
 		}
-		oauth, err := mcp.NewOAuthConnectionHandler(verify, resource, issuer, origins...)
+		linked, closeDB, err := chatgpt.Open(os.Getenv("MCP_DATABASE_URL"), clientID)
+		if err != nil {
+			return err
+		}
+		defer closeDB()
+		if !agentschool.Enabled() {
+			linked = chatgpt.HumanOnly(linked)
+		}
+		oauth, err := mcp.NewOAuthHandler(verify, resource, issuer, linked, origins...)
 		if err != nil {
 			return fmt.Errorf("configure MCP OAuth discovery: %w", err)
 		}

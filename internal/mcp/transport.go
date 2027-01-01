@@ -3,6 +3,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"mime"
@@ -65,9 +66,16 @@ type toolAnnotations struct {
 	ReadOnlyHint bool `json:"readOnlyHint"`
 }
 
+type Illustrated struct {
+	Lesson any
+	PNG    []byte
+}
+
 type textContent struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MIMEType string `json:"mimeType,omitempty"`
 }
 
 type toolResult struct {
@@ -262,12 +270,21 @@ func (h *handler) callTool(w http.ResponseWriter, ctx context.Context, learner L
 		})
 		return
 	}
+	var picture []byte
+	if illustrated, ok := value.(Illustrated); ok {
+		value = illustrated.Lesson
+		picture = illustrated.PNG
+	}
 	data, err := json.Marshal(value)
 	if err != nil {
 		writeError(w, http.StatusOK, req.ID, -32603, "Could not encode tool result")
 		return
 	}
-	writeResult(w, req.ID, toolResult{Content: []textContent{{Type: "text", Text: string(data)}}})
+	content := []textContent{{Type: "text", Text: string(data)}}
+	if len(picture) > 0 {
+		content = append(content, textContent{Type: "image", MIMEType: "image/png", Data: base64.StdEncoding.EncodeToString(picture)})
+	}
+	writeResult(w, req.ID, toolResult{Content: content})
 }
 
 func supportedVersion(version string) bool {

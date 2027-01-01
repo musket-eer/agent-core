@@ -23,6 +23,7 @@ def require(value, message):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--local', action='store_true', help='Check the listener on 127.0.0.1:8090')
+    parser.add_argument('--read', action='store_true', help='Verify authorized list_courses without printing private data')
     args = parser.parse_args()
     client = build_opener(NoRedirect())
     origin = 'http://127.0.0.1:8090' if args.local else RESOURCE.removesuffix('/mcp/oauth')
@@ -60,6 +61,7 @@ def main():
             and config.get('token_endpoint') == ISSUER+'/oauth/token', 'Incorrect OAuth discovery')
     print('OAuth challenge, resource metadata and issuer discovery passed.')
     token = os.environ.get('MCP_CHATGPT_TOKEN')
+    require(not args.read or token, 'Set MCP_CHATGPT_TOKEN locally for the read check.')
     if not token:
         print('Authenticated handshake skipped. No MCP_CHATGPT_TOKEN provided.')
         return
@@ -69,7 +71,14 @@ def main():
     headers['MCP-Protocol-Version'] = result['protocolVersion']
     post('notifications/initialized', {}, None)
     tools = post('tools/list', {}, 2)['tools']
-    require([tool['name'] for tool in tools] == ['connection_status'], 'Unexpected tools')
+    names = {tool['name'] for tool in tools}
+    require('connection_status' in names, 'Connection tool missing')
+    print('Available tools:', ', '.join(sorted(names)))
+    if args.read:
+        require('list_courses' in names, 'Learning tools disabled')
+        courses = post('tools/call', dict(name='list_courses', arguments={}), 4)
+        require(not courses.get('isError') and isinstance(json.loads(courses['content'][0]['text']).get('items'), list),
+                'Read check failed. Check permissions and database setup.')
     status = post('tools/call', dict(name='connection_status', arguments={}), 3)
     require(not status.get('isError') and json.loads(status['content'][0]['text']).get('connected') is True,
             'Account linking failed')

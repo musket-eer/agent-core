@@ -22,6 +22,11 @@ type securityScheme struct {
 // NewOAuthConnectionHandler exposes a test of OAuth sign-in without granting
 // data access or sending the incoming token to an upstream API.
 func NewOAuthConnectionHandler(authenticate Authenticator, resource, issuer string, allowedOrigins ...string) (http.Handler, error) {
+	return NewOAuthHandler(authenticate, resource, issuer, nil, allowedOrigins...)
+}
+
+// NewOAuthHandler accepts only tools designed for an OAuth subject without bearer forwarding.
+func NewOAuthHandler(authenticate Authenticator, resource, issuer string, tools []Tool, allowedOrigins ...string) (http.Handler, error) {
 	resourceURL, err := url.Parse(resource)
 	if err != nil || resourceURL.Scheme != "https" || resourceURL.Hostname() == "" ||
 		resourceURL.User != nil || resourceURL.Path != OAuthPath || resourceURL.RawPath != "" ||
@@ -30,7 +35,7 @@ func NewOAuthConnectionHandler(authenticate Authenticator, resource, issuer stri
 	}
 	metadataURL := fmt.Sprintf("https://%s%s", resourceURL.Host, OAuthMetadataPath)
 	scopes := []string{"openid"}
-	h := newHandler(authenticate, []Tool{{
+	h := newHandler(authenticate, append([]Tool{{
 		Name:        "connection_status",
 		Description: "Verify that your MostLearned account is connected.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
@@ -38,12 +43,14 @@ func NewOAuthConnectionHandler(authenticate Authenticator, resource, issuer stri
 		Call: func(context.Context, Learner, json.RawMessage) (any, error) {
 			return map[string]bool{"connected": true}, nil
 		},
-	}}, allowedOrigins)
+	}}, tools...), allowedOrigins)
 	h.oauthOnly = true
 	h.challenge = fmt.Sprintf(`Bearer resource_metadata=%q, scope="openid"`, metadataURL)
 	schemes := []securityScheme{{Type: "oauth2", Scopes: scopes}}
-	h.descriptions[0].SecuritySchemes = schemes
-	h.descriptions[0].Meta = map[string]any{"securitySchemes": schemes}
+	for i := range h.descriptions {
+		h.descriptions[i].SecuritySchemes = schemes
+		h.descriptions[i].Meta = map[string]any{"securitySchemes": schemes}
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle(OAuthPath, h)

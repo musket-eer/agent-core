@@ -64,7 +64,7 @@ mcp_post '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 
 ## ChatGPT OAuth connection check
 
-The optional OAuth connection check lives at `/mcp/oauth`. It leaves the token-based learning tools at `/mcp` available for existing clients. The OAuth route exposes only `connection_status`, which verifies account linking without returning learning records.
+The optional OAuth connection check lives at `/mcp/oauth`. It leaves the token-based learning tools at `/mcp` available for existing clients. Without MCP_DATABASE_URL the OAuth route exposes only `connection_status`. See the [ChatGPT learning setup](chatgpt-learning.md) for the optional learning catalog.
 
 Before enabling the route, deploy the MostLearned `/oauth/consent` page and register a dedicated Supabase OAuth client using the exact redirect URI shown by ChatGPT. Add these settings to MCP:
 
@@ -77,7 +77,7 @@ The shared learner issuer and signing keys must match the Supabase authorization
 
 The updated Nginx include exposes protected resource metadata at `/.well-known/oauth-protected-resource/mcp/oauth`. An unauthenticated POST to the OAuth route should return `401` with a `WWW-Authenticate` header pointing to that metadata URL. After linking, `connection_status` should report a successful connection.
 
-Learning data tools need a separate downstream authorization design before they can be exposed on the OAuth route. The service does not forward the incoming MCP OAuth token to Supabase REST or Agent Core.
+Learning tools use the mcp_bridge database function and the authenticated subject. The service does not forward the incoming OAuth token to Supabase REST or Agent Core.
 
 ### ChatGPT deployment order
 
