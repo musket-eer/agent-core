@@ -67,12 +67,13 @@ func TestV2ProfessorUsesLessonAndMemory(t *testing.T) {
 	service := setupJourneyModel(t, func(endpoint string, payload map[string]any) (string, error) {
 		messages, ok := payload["messages"].([]map[string]any)
 		if !ok || len(messages) != 2 ||
-			!strings.Contains(fmt.Sprint(messages[0]["content"]), "Prefers diagrams") ||
+			strings.Contains(fmt.Sprint(messages[0]["content"]), "Prefers diagrams") ||
+			!strings.Contains(fmt.Sprint(messages[1]["content"]), "Prefers diagrams") ||
 			!strings.Contains(fmt.Sprint(messages[1]["content"]), "Linear equations") ||
 			!strings.Contains(fmt.Sprint(messages[1]["content"]), "What is x?") {
 			return "", fmt.Errorf("missing lesson or learner context")
 		}
-		return `{"response":"x is the unknown value"}`, nil
+		return `{"response":"x is the unknown value","relevance":"relevant"}`, nil
 	})
 	router := registerHandlers(service)
 	body := `{"agentId":"professor","userId":"learner-one","context":{"userMemory":"Prefers diagrams"},"lessonTitle":"Linear equations","studentMessage":"What is x?"}`

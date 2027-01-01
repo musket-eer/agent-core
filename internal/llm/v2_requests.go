@@ -42,13 +42,12 @@ func v2Handler[Request, Response any, RequestPtr interface {
 		}
 
 		contextData := middleware.ContextData(base.Context)
-		systemPrompt := middleware.BuildSystemPrompt(instruction, contextData)
-		systemPrompt += "\n\nReturn exactly one JSON object with this response shape. Example values indicate types: " + string(example)
+		systemPrompt := middleware.BuildSystemPrompt(instruction, middleware.ContextData{})
+		systemPrompt += "\n\nReturn exactly one JSON object with this response shape. Example values indicate types: " + string(example) + "\n" + conversationInstruction(endpoint)
 
 		// The typed request holds activity data and conversation messages. Context
-		// is sent once as part of the system prompt. Identifiers are cache scope.
+		// stays in the user-data message, never in the system prompt. Identifiers are cache scope.
 		cacheScope := base.UserID
-		base.Context = types.V2Context{}
 		base.UserID = ""
 		base.SessionID = ""
 		payload, err := json.Marshal(request)
@@ -71,7 +70,11 @@ func v2Handler[Request, Response any, RequestPtr interface {
 				utils.WriteJSONError(w, "Failed to call LLM", http.StatusBadGateway)
 				return
 			}
-			response = []byte(utils.CleanJSONResponse(raw))
+			response, err = parseGroundedObject(endpoint, raw)
+			if err != nil {
+				utils.WriteJSONError(w, "Invalid LLM response", http.StatusBadGateway)
+				return
+			}
 			var typed Response
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(response, &typed) != nil || json.Unmarshal(response, &fields) != nil || !requiredResponseFields(responseType, fields) {

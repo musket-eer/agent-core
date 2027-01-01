@@ -74,9 +74,9 @@ func requestLearner(ctx context.Context) *learnerRequest {
 
 func learnerCacheKey(ctx context.Context, key string) string {
 	if learner := requestLearner(ctx); learner != nil {
-		return "learner:v1:" + cache.HashPayload(learner.userID) + ":" + key
+		return "learner:v1:" + cache.HashPayload(learner.userID) + ":" + groundingVersion + ":" + key
 	}
-	return key
+	return groundingVersion + ":" + key
 }
 
 var externalHTTP = &http.Client{

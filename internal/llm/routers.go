@@ -103,6 +103,8 @@ func registerHandlers(providers *providerService) http.Handler {
 	handle("/api/prompts/generate", GenerateProjectPromptHandler)
 	handle(learningPromptEndpoint, GenerateLearningPromptHandler)
 	handle("/api/prompts/generate-project-prompt", GenerateProjectPromptHandler)
+	handle("/api/prompts/generate-from-graph", GenerateProjectPromptHandler)
+	handle("/api/prompt-graph", GenerateProjectPromptHandler)
 
 	// Generate Tasks endpoint (for milestone task generation)
 	handle("/generate-tasks", GenerateTasksHandler)

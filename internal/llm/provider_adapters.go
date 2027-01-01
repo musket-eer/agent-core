@@ -26,7 +26,7 @@ func callProviderAPI(ctx context.Context, provider, model, key, endpoint string,
 		return "", invalidProviderResponse()
 	}
 	if contract, ok := teachingContracts[endpoint]; ok {
-		messages = append([]Message{{Role: "system", Content: contract.instruction()}}, messages...)
+		messages = append([]Message{{Role: "system", Content: contract.instruction() + "\n" + groundingPolicy + "\n" + conversationInstruction(endpoint)}}, messages...)
 	}
 	cfg, _ := configs.GetDeepseekConfig(endpoint)
 	tokens, _ := payload["max_tokens"].(int)

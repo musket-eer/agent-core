@@ -20,20 +20,21 @@ func handleLLMRequest(w http.ResponseWriter, r *http.Request, request any, promp
 	}
 
 	var systemPrompt string
-	contextData, hasContext := requestMemoryContext(request)
+	_, hasContext := requestMemoryContext(request)
 	if hasContext {
-		systemPrompt = middleware.BuildSystemPrompt(basePrompt, contextData)
+		systemPrompt = middleware.BuildSystemPrompt(basePrompt, middleware.ContextData{})
 	} else {
 		agentID, persona := ExtractPersona(request)
 		systemPrompt = BuildPersonaSystemPrompt(agentID, persona, basePrompt)
 	}
 
+	systemPrompt += "\n" + conversationInstruction(endpoint)
 	userMessage, err := json.Marshal(request)
 	if err != nil {
 		utils.WriteJSONError(w, "Invalid request data", http.StatusBadRequest)
 		return nil
 	}
-	key, _ := json.Marshal([]string{endpoint, systemPrompt, string(userMessage)})
+	key, _ := json.Marshal([]string{endpoint, groundingVersion, systemPrompt, string(userMessage)})
 	cacheInstance := cache.Get()
 	var cached []byte
 	var found bool
@@ -57,8 +58,12 @@ func handleLLMRequest(w http.ResponseWriter, r *http.Request, request any, promp
 		utils.WriteJSONError(w, "Failed to call LLM", http.StatusInternalServerError)
 		return nil
 	}
-	response := []byte(utils.CleanJSONResponse(raw))
-	if json.Valid(response) {
+	response, err := parseGroundedObject(endpoint, raw)
+	if err != nil || validateGenericResponse(endpoint, response) != nil {
+		utils.WriteJSONError(w, "Invalid LLM response", http.StatusBadGateway)
+		return nil
+	}
+	if endpoint != "/ai/orchestrator" {
 		if hasContext {
 			cacheInstance.CacheMemoryByPayload(learnerCacheKey(r.Context(), string(key)), response)
 		} else {
