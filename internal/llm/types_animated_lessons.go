@@ -119,20 +119,21 @@ type AnimatedSlideContentRequest struct {
 }
 
 type AnimatedSlideContentResponse struct {
-	ExecutedArtifact   *lessonharness.Result   `json:"executedArtifact,omitempty"`
-	TopicID            string                  `json:"topicId"`
-	Explanation        string                  `json:"explanation"`
-	KeyPoints          []string                `json:"keyPoints"`
-	Examples           []string                `json:"examples"`
-	BridgeFromPrevious string                  `json:"bridgeFromPrevious"`
-	BridgeToNext       string                  `json:"bridgeToNext"`
-	DemoPlan           *DemoPlan               `json:"demoPlan,omitempty"`
-	ImageURL           string                  `json:"imageUrl,omitempty"`
-	Equations          []string                `json:"equations,omitempty"`
-	SketchPath         *SketchPath             `json:"sketchPath,omitempty"`
-	PedagogicalDiagram *PedagogicalDiagramNode `json:"pedagogicalDiagram,omitempty"`
-	Canvas             *CanvasNodeSpec         `json:"canvas,omitempty"`
-	Scene              *SceneSpec              `json:"scene,omitempty"`
+	DisplayPlan        *lessonharness.DisplayPlan `json:"displayPlan,omitempty"`
+	ExecutedArtifact   *lessonharness.Result      `json:"executedArtifact,omitempty"`
+	TopicID            string                     `json:"topicId"`
+	Explanation        string                     `json:"explanation"`
+	KeyPoints          []string                   `json:"keyPoints"`
+	Examples           []string                   `json:"examples"`
+	BridgeFromPrevious string                     `json:"bridgeFromPrevious"`
+	BridgeToNext       string                     `json:"bridgeToNext"`
+	DemoPlan           *DemoPlan                  `json:"demoPlan,omitempty"`
+	ImageURL           string                     `json:"imageUrl,omitempty"`
+	Equations          []string                   `json:"equations,omitempty"`
+	SketchPath         *SketchPath                `json:"sketchPath,omitempty"`
+	PedagogicalDiagram *PedagogicalDiagramNode    `json:"pedagogicalDiagram,omitempty"`
+	Canvas             *CanvasNodeSpec            `json:"canvas,omitempty"`
+	Scene              *SceneSpec                 `json:"scene,omitempty"`
 }
 
 type DemoPlan struct {

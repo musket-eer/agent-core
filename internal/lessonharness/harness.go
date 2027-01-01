@@ -50,19 +50,20 @@ type Control struct {
 	Step  float64 `json:"step"`
 }
 type Result struct {
-	Version  string    `json:"version"`
-	Request  Request   `json:"request"`
-	Kind     string    `json:"kind"`
-	Title    string    `json:"title"`
-	Formula  string    `json:"formula,omitempty"`
-	Note     string    `json:"note,omitempty"`
-	Points   []Point   `json:"points,omitempty"`
-	Edges    []Edge    `json:"edges,omitempty"`
-	Metrics  []Metric  `json:"metrics,omitempty"`
-	Bounds   *Bounds   `json:"bounds,omitempty"`
-	Controls []Control `json:"controls,omitempty"`
-	XLabel   string    `json:"xLabel,omitempty"`
-	YLabel   string    `json:"yLabel,omitempty"`
+	DisplayPlan *DisplayPlan `json:"displayPlan,omitempty"`
+	Version     string       `json:"version"`
+	Request     Request      `json:"request"`
+	Kind        string       `json:"kind"`
+	Title       string       `json:"title"`
+	Formula     string       `json:"formula,omitempty"`
+	Note        string       `json:"note,omitempty"`
+	Points      []Point      `json:"points,omitempty"`
+	Edges       []Edge       `json:"edges,omitempty"`
+	Metrics     []Metric     `json:"metrics,omitempty"`
+	Bounds      *Bounds      `json:"bounds,omitempty"`
+	Controls    []Control    `json:"controls,omitempty"`
+	XLabel      string       `json:"xLabel,omitempty"`
+	YLabel      string       `json:"yLabel,omitempty"`
 }
 
 func decode(raw []byte, dst interface{}) error {
@@ -272,6 +273,10 @@ func Execute(raw []byte) (Result, error) {
 		}
 	default:
 		return Result{}, errors.New("unknown lesson execution tool")
+	}
+	result.DisplayPlan = displayResult(result)
+	if err := result.DisplayPlan.Layout(); err != nil {
+		return Result{}, err
 	}
 	return result, nil
 }

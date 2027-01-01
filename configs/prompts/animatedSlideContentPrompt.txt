@@ -21,11 +21,11 @@ Rules:
 3) Use previous and next topic only for smooth transitions.
 4) Keep output frontend-interpretable only.
 5) Author the demonstration for one drawing stage. Put supporting notes in explanation, keyPoints, and examples. Keep labels inside the demonstration concise.
-6) Choose one primary demo modality for this topic: imageUrl OR sketchPath OR equations OR pedagogicalDiagram.
+6) Choose one primary demo modality for this topic: execution OR sketchPath OR equations OR pedagogicalDiagram. Use the execution schema below for computed results.
 7) If demoPlan is provided, demoPlan.kind must be one of:
    NONE, SKETCH_PATH, EQUATION_REVEAL, IMAGE_DRAW, PHYSICS_GRAPH, PHYSICS_DIAGRAM.
 8) If demoPlan.kind is provided, it must agree with modality fields:
-   SKETCH_PATH -> sketchPath, EQUATION_REVEAL -> equations, IMAGE_DRAW -> imageUrl, PHYSICS_GRAPH -> sketchPath, PHYSICS_DIAGRAM -> pedagogicalDiagram, NONE -> no modality fields.
+   SKETCH_PATH -> sketchPath, EQUATION_REVEAL -> equations, IMAGE_DRAW -> imageUrl, PHYSICS_GRAPH -> sketchPath, PHYSICS_DIAGRAM -> pedagogicalDiagram, NONE -> execution with no legacy modality fields.
 9) If using sketchPath, keep geometry simple and non-overlapping.
 10) Optional scene metadata is allowed only under key `scene` and must be declarative only.
 11) If request presentationMode=scene, include `scene` with layout, animationPlan (1-5 steps), and timeline.
@@ -71,6 +71,6 @@ Rules:
    - Systems: flow_diagram, graph
    - Probability/Logic: set_diagram, tree, heatmap
 16) Return only supported top-level keys:
-   topicId, explanation, keyPoints, examples, bridgeFromPrevious, bridgeToNext, demoPlan, imageUrl, equations, sketchPath, pedagogicalDiagram, scene
+   topicId, explanation, keyPoints, examples, bridgeFromPrevious, bridgeToNext, demoPlan, execution, imageUrl, equations, sketchPath, pedagogicalDiagram, scene
 17) No markdown, no commentary, no extra keys.
 18) Do not mention internal structure words in learner-facing text: knowledge graph, graph, node, edge, prerequisite.

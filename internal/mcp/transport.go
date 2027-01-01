@@ -22,6 +22,7 @@ type Learner struct {
 }
 
 type Tool struct {
+	Allowed     func(Learner) bool
 	Name        string
 	Description string
 	InputSchema map[string]any
@@ -217,7 +218,13 @@ func (h *handler) dispatch(w http.ResponseWriter, ctx context.Context, learner L
 	case "ping":
 		writeResult(w, req.ID, map[string]any{})
 	case "tools/list":
-		writeResult(w, req.ID, map[string]any{"tools": h.descriptions})
+		visible := make([]toolDescription, 0, len(h.descriptions))
+		for _, d := range h.descriptions {
+			if canUse := h.tools[d.Name].Allowed; canUse == nil || canUse(learner) {
+				visible = append(visible, d)
+			}
+		}
+		writeResult(w, req.ID, map[string]any{"tools": visible})
 	case "tools/call":
 		h.callTool(w, ctx, learner, req)
 	default:
@@ -235,7 +242,7 @@ func (h *handler) callTool(w http.ResponseWriter, ctx context.Context, learner L
 		return
 	}
 	tool, found := h.tools[params.Name]
-	if !found {
+	if !found || (tool.Allowed != nil && !tool.Allowed(learner)) {
 		writeError(w, http.StatusOK, req.ID, -32602, "Unknown tool")
 		return
 	}

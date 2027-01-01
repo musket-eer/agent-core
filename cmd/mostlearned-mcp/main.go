@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"agent-core/internal/agentschool"
 	"agent-core/internal/llm"
 	"agent-core/internal/mcp"
 	"agent-core/internal/mcprecords"
@@ -57,12 +58,21 @@ func run() error {
 
 	mux := http.NewServeMux()
 	origins := strings.Split(os.Getenv("MCP_ALLOWED_ORIGINS"), ",")
+	if agentschool.Enabled() {
+		mux.Handle(agentschool.MCPPath, agentschool.MCP(origins...))
+	}
 	mux.Handle(mcp.Path, mcp.NewHandler(authenticate, tools, origins...))
 	resource, clientID := os.Getenv("MCP_OAUTH_RESOURCE"), os.Getenv("MCP_OAUTH_CLIENT_ID")
 	if resource != "" || clientID != "" {
-		verify, err := llm.NewMCPOAuthAuthenticator(issuer, jwks, resource, clientID)
-		if err != nil {
-			return fmt.Errorf("configure MCP OAuth authentication: %w", err)
+		// Discovery can precede registration. A nil verifier rejects every bearer.
+		var verify mcp.Authenticator
+		if clientID == "" {
+			log.Print("MCP OAuth discovery only: set MCP_OAUTH_CLIENT_ID to enable sign-in")
+		} else {
+			verify, err = llm.NewMCPOAuthAuthenticator(issuer, jwks, resource, clientID)
+			if err != nil {
+				return fmt.Errorf("configure MCP OAuth authentication: %w", err)
+			}
 		}
 		oauth, err := mcp.NewOAuthConnectionHandler(verify, resource, issuer, origins...)
 		if err != nil {

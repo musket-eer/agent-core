@@ -3,9 +3,11 @@
 package llm
 
 import (
+	"agent-core/internal/agentschool"
 	"agent-core/internal/llm/utils"
 	"agent-core/internal/llm/v2/handlers"
 	"agent-core/internal/llm/v2/types"
+	"agent-core/internal/materials"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -66,6 +68,19 @@ func registerHandlers(providers *providerService) http.Handler {
 			handler = providers.requireLearner(handler)
 		}
 		mux.HandleFunc(path, logRequest(path, recoverPanics(handler)))
+	}
+	agentschool.Register(handle)
+	handle("/api/v1/human-school/evaluations", agentschool.Evaluation("human"))
+	handle("/api/v1/human-school/evaluations/review", courseReview("human"))
+	handle("/course-creation/materials/evidence", agentschool.Evidence("human"))
+	handle("/course-creation/materials/import", materials.Import)
+	handle("/course-creation/materials/draft", materialsDraft(false))
+	if agentschool.Enabled() {
+		handle(agentschool.Prefix+"evaluations", agentschool.Evaluation("agent"))
+		handle(agentschool.Prefix+"evaluations/review", courseReview("agent"))
+		handle(agentschool.Prefix+"materials/evidence", agentschool.Evidence("agent"))
+		handle(agentschool.Prefix+"materials/import", materials.Import)
+		handle(agentschool.Prefix+"materials/draft", materialsDraft(true))
 	}
 	handle("/ai/provider", providers.providerHandler)
 	handle("/learning/effects", learningEffectsHandler)

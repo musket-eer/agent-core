@@ -13,7 +13,15 @@ import (
 // tool request. The result is computed by Agent Core, never copied from the model.
 const lessonExecutionPrompt = `
 
-OPTIONAL EXECUTION HARNESS (one request per suitable slide)
+VISUAL TEACHING (one primary visual per slide)
+Show the process, structure or change the learner needs to understand.
+Prefer execution for numeric experiments, plots, maps and simulations.
+For qualitative topics use a connected diagram, chart, timeline, sketch or
+another structured pedagogicalDiagram. Teach one relationship at a time. Start with the known quantities, reveal
+the change, then show its consequence. Use 2-5 nodes, short labels (ideally
+under 15 characters), and sparse connectors. Keep explanations outside
+the picture. Leave room around shapes and keep axis labels concise.
+Never output displayPlan or drawing code. The server builds display instructions.
 For a topic that benefits from a real calculation, plot, trajectory, relationship
 diagram or coordinate map, include an additional top-level "execution" object.
 Do not emit executedArtifact, computed arrays, code, scripts, shell commands or URLs.
@@ -34,7 +42,7 @@ Maintain required existing slide/scene fields. When using execution, prefer
 demoPlan.kind NONE and omit imageUrl, equations, sketchPath and pedagogicalDiagram
 because the renderer will use the computed artifact instead. Explanations must
 describe the method and not invent the result; the harness computes it.
-For topics without an appropriate tool, omit execution. Use plain text or the
+For topics without an appropriate tool, omit execution. Use the
 existing demo modalities instead. Do not force an irrelevant calculation.
 `
 

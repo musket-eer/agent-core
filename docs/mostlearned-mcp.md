@@ -78,3 +78,11 @@ The shared learner issuer and signing keys must match the Supabase authorization
 The updated Nginx include exposes protected resource metadata at `/.well-known/oauth-protected-resource/mcp/oauth`. An unauthenticated POST to the OAuth route should return `401` with a `WWW-Authenticate` header pointing to that metadata URL. After linking, `connection_status` should report a successful connection.
 
 Learning data tools need a separate downstream authorization design before they can be exposed on the OAuth route. The service does not forward the incoming MCP OAuth token to Supabase REST or Agent Core.
+
+### ChatGPT deployment order
+
+1. Deploy the consent frontend and the MCP service with the public resource configured. When the client ID is absent the service advertises discovery and refuses all bearer tokens. Include both nginx locations. Rebuild only the MCP service with `docker compose --profile mcp up -d --build --no-deps mostlearned-mcp`. Check the existing nginx configuration and reload it after applying the include.
+2. Run `python3 scripts/check_chatgpt_mcp.py` from Agent Core. Use `--local` for the loopback listener. A 404 means discovery is unavailable. A successful discovery check alone does not verify user authentication.
+3. Add the HTTPS resource as a custom MCP server in ChatGPT with OAuth and a predefined client. Register the exact callback shown by ChatGPT in the Supabase OAuth application. If the form needs an ID first, create the dedicated app with a controlled placeholder redirect and replace it with the displayed callback before testing. Never use wildcard redirects.
+4. Put the public client ID in MCP_OAUTH_CLIENT_ID and the same ID in the SQL hook template. Configure credentials for the registered client directly in ChatGPT. Do not give the MCP server a client secret. Enable the hook in Supabase Auth or merge it with the existing hook. Recreate the MCP container to apply the ID.
+5. Connect in ChatGPT, approve the consent prompt and invoke connection_status. For an optional command-line check, supply a resource-specific access token through MCP_CHATGPT_TOKEN in a private shell. The script does not need any secret for public discovery.

@@ -83,14 +83,14 @@ Rules:
 3) Use previous and next topic only for smooth transitions.
 4) Keep output frontend-interpretable only.
 5) Author one drawing stage. Put supporting notes in explanation, keyPoints, and examples.
-6) Choose exactly one primary demo modality for this topic: imageUrl OR sketchPath OR equations OR pedagogicalDiagram.
+6) Choose exactly one primary demo modality for this topic: execution OR sketchPath OR equations OR pedagogicalDiagram.
 7) demoPlan.kind must be one of: NONE, SKETCH_PATH, EQUATION_REVEAL, IMAGE_DRAW, PHYSICS_GRAPH, PHYSICS_DIAGRAM.
 8) demoPlan.kind must agree with modality fields:
    SKETCH_PATH or PHYSICS_GRAPH -> sketchPath
    PHYSICS_DIAGRAM -> pedagogicalDiagram
    EQUATION_REVEAL -> equations
    IMAGE_DRAW -> imageUrl
-   NONE -> no modality field
+   NONE -> execution without legacy modality fields
 9) If using sketchPath, keep geometry simple and non-overlapping.
 10) If presentationMode is scene, include scene with layout, animationPlan, and timeline.
 11) Optional scene metadata is allowed only as declarative JSON under scene.
@@ -632,7 +632,7 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 	policy := resolveSlideValidationPolicy(req, requireSceneEndpoint)
 
 	cachePayload, _ := json.Marshal(req)
-	cacheKey := learnerCacheKey(r.Context(), endpoint+":lesson-harness-v1:"+string(cachePayload))
+	cacheKey := learnerCacheKey(r.Context(), endpoint+":display-plan-v4:"+string(cachePayload))
 	writeHit := func() bool {
 		cached, found, _ := cache.Get().CheckByPayload(cacheKey)
 		var response AnimatedSlideContentResponse
@@ -679,6 +679,13 @@ func handleAnimatedSlideContent(w http.ResponseWriter, r *http.Request, endpoint
 		return
 	}
 
+	plan := resp.DisplayPlan
+	if resp.ExecutedArtifact != nil {
+		plan = resp.ExecutedArtifact.DisplayPlan
+	}
+	if plan != nil {
+		log.Printf("[LessonDisplay] request_id=%s strategy=%s steps=%d duration_ms=%d", requestID, plan.Strategy, len(plan.Steps), plan.DurationMS)
+	}
 	if b, err := json.Marshal(resp); err == nil {
 		_ = cache.Get().CacheByPayload(cacheKey, b)
 	}
@@ -913,6 +920,18 @@ func parseAndValidateAnimatedSlideOutput(raw string, expectedTopicID string, pol
 			errs = append(errs, "execution: "+err.Error()+"; correct or omit the optional execution request")
 		} else {
 			resp.ExecutedArtifact = &artifact
+		}
+	}
+	if len(errs) == 0 && resp.ExecutedArtifact == nil {
+		resp.DisplayPlan = slideDisplay(resp)
+		if resp.DisplayPlan != nil {
+			if err := resp.DisplayPlan.Layout(); err != nil {
+				errs = append(errs, "Visual layout: "+err.Error())
+				resp.DisplayPlan = nil
+			}
+		}
+		if len(errs) == 0 && resp.DisplayPlan == nil && resp.ImageURL == "" && resp.Canvas == nil {
+			errs = append(errs, "A text-only scene cannot be displayed. Include execution with a meaningful diagram or plot, or a supported pedagogicalDiagram.")
 		}
 	}
 	return resp, errs, nil, sanitized
@@ -3800,12 +3819,12 @@ Hard constraints:
   - examples: 0-1 item, each <= 110 chars
   - bridgeFromPrevious and bridgeToNext: each <= 90 chars
 - Choose one primary demo modality for this topic:
-  1) imageUrl
+  1) execution (use the execution schema below for numerical experiments)
   2) sketchPath
   3) equations
   4) pedagogicalDiagram
 - If using sketchPath, keep geometry simple and non-overlapping.
-- Do not include keys outside the schema below.
+- The schema includes the execution object defined in the visual teaching instructions. Do not include any other keys.
 - Optional scene metadata is allowed only as declarative JSON under scene.
 - Set scene.layout.mode to "split" for a standard lesson. Animation request style such as chalkboard is not a layout mode.
 - scene.animationPlan must contain 1-5 steps.
@@ -3826,7 +3845,7 @@ Hard constraints:
   - PHYSICS_GRAPH -> provide sketchPath
   - PHYSICS_DIAGRAM -> provide pedagogicalDiagram
   - PEDAGOGICAL_DIAGRAM -> provide pedagogicalDiagram
-  - NONE -> provide no modality field
+  - NONE -> include execution, omit legacy modality fields
 - Physics-rich scenes may use PHYSICS_DIAGRAM for force-directed systems.
 - For flow_diagram, include payload.flowDiagram.stages (1-12) and links. Give stages IDs, labels, and numeric xk and yk coordinates in [0,1]. Link endpoints must use the stage IDs.
 - Physics parameters may be encoded declaratively in scene.physics.params using:

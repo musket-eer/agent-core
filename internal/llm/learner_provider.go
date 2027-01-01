@@ -314,6 +314,9 @@ func (s *providerService) requireLearner(next http.HandlerFunc) http.HandlerFunc
 		writer := &learnerResponse{ResponseWriter: w, learner: learner, endpoint: endpoint}
 		start := time.Now()
 		next(writer, r.WithContext(context.WithValue(r.Context(), learnerRequestKey{}, learner)))
+		if strings.HasPrefix(r.URL.Path, "/api/v1/agent-school/") {
+			log.Printf("[AgentSchool] method=%s response_status=%d", r.Method, writer.status)
+		}
 		if endpoint != "" {
 			log.Printf("learning_operation operation=%s endpoint=%s status=%d elapsed_ms=%d", learner.operationID, endpoint, writer.status, time.Since(start).Milliseconds())
 		}

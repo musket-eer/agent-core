@@ -51,3 +51,21 @@ func TestOAuthConnectionDiscoveryAndTool(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoveryBeforeRegistrationRejectsAllTokens(t *testing.T) {
+	h, err := NewOAuthConnectionHandler(nil, "https://api.example.com/mcp/oauth", "https://auth.example.com/auth/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, header := range []string{"", "Bearer ordinary-session"} {
+		r := httptest.NewRequest(http.MethodPost, OAuthPath, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		if header != "" {
+			r.Header.Set("Authorization", header)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), OAuthMetadataPath) {
+			t.Fatalf("missing challenge for unconfigured client: %d", w.Code)
+		}
+	}
+}
