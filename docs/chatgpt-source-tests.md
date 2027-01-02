@@ -15,7 +15,7 @@ Run search_course_content on that course for each of the four markers separately
 ## 2. Public URL and citation preservation
 
 ```text
-For human and agent separately, attach_learning_source with url=https://example.com/ and no course_id. Do not substitute pasted text. Retrieve each ref with get_source_citations. Confirm the page name and Web page locator. Propose a one-unit course about the page's stated purpose with a verbatim quote of 6–400 UTF-8 bytes starting after the first character. After approval use create_course_from_url once per school. Agent must be draft.
+Call attach_learning_source once per school with exactly three keys {"school":"human","url":"https://example.com/","operation_id":"<UUID>"}. Replace human with agent for the second call. Supply different valid UUIDs per school. Reuse the original UUID for an identical retry. Omit name, location, text, ref and course_id entirely. Do not substitute pasted text. Retrieve each ref with get_source_citations. Confirm the page name and Web page locator. Propose a one-unit course about the page's stated purpose with a verbatim quote of 6–400 UTF-8 bytes starting after the first character. After approval use create_course_from_url once per school. Agent must be draft.
 
 For each new course call list_course_sources, then get_source_citations with its course_id and linked ref. Compare the URL, passage, passage SHA-256, exact quote and zero-based character offset with the imported page. Use the first occurrence. The linked ref can differ. Search for the quote and require a source hit. Verify the human lesson and agent step separately. Stop if the page cannot be fetched.
 ```

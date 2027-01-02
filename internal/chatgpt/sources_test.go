@@ -1,6 +1,7 @@
 package chatgpt
 
 import (
+	"agent-core/internal/mcp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -165,5 +166,36 @@ func TestSourceOriginal(t *testing.T) {
 		if !strings.Contains(rpc(`{"download":"`+ref+`"}`), "YWJj") {
 			t.Fatal("original unavailable")
 		}
+	}
+}
+
+func TestURLToolContract(t *testing.T) {
+	calls := 0
+	tools := catalogue(func(_ context.Context, subject, action string, raw json.RawMessage) (json.RawMessage, error) {
+		if subject != actor || action != "source_preflight" {
+			t.Fatalf("unexpected call %s", action)
+		}
+		calls++
+		return json.RawMessage(`{"ref":"already-imported"}`), nil
+	})
+	for _, tool := range tools {
+		if tool.Name != "attach_learning_source" {
+			continue
+		}
+		for i, school := range []string{"human", "agent"} {
+			base := fmt.Sprintf(`{"school":"%s","url":"https://example.com/","operation_id":"90000000-0000-4000-800%d-000000000001"`, school, i)
+			for _, field := range []string{"name", "location", "text", "ref"} {
+				_, err := tool.Call(context.Background(), mcp.Learner{ID: actor}, json.RawMessage(base+`,"`+field+`":"unwanted"}`))
+				if err == nil || !strings.Contains(err.Error(), "Omit name") {
+					t.Fatalf("%s: %v", field, err)
+				}
+			}
+			if _, err := tool.Call(context.Background(), mcp.Learner{ID: actor}, json.RawMessage(base+"}")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("expected two preflights, got %d", calls)
 	}
 }
