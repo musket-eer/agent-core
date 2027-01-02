@@ -1,5 +1,7 @@
 """Check discovery without credentials. Optional MCP_CHATGPT_TOKEN tests account linking."""
 import argparse
+import base64
+import uuid
 import json
 import os
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -20,10 +22,44 @@ def require(value, message):
         raise SystemExit(message)
 
 
+def check_human(post, course):
+    """Read-only smoke check. Never log IDs, course data or raw errors."""
+    def call(name, arguments, number):
+        result = post('tools/call', dict(name=name, arguments=arguments), number)
+        require(not result.get('isError'), name + ' failed')
+        content = result['content']
+        require(content and content[0]['type'] == 'text', name + ' missing text response')
+        return json.loads(content[0]['text']), content
+
+    lesson = None
+    for number, name in enumerate(('list_courses', 'list_course_lessons', 'get_learning_progress',
+                                   'list_tasks', 'list_assignments', 'list_evaluations'), 10):
+        data, _ = call(name, {} if name == 'list_courses' else {'course_id': course}, number)
+        rows = data.get('items')
+        require(isinstance(rows, list), name + ' missing items')
+        if name == 'list_course_lessons':
+            require(rows, 'Choose a course with at least one lesson')
+            lesson = rows[0]['id']
+        if name == 'get_learning_progress':
+            require(len(rows) == 1 and rows[0]['id'] == course, 'Unexpected progress scope')
+        print(name, 'passed')
+    data, content = call('generate_lesson', {
+        'lesson_id': lesson, 'explanation': 'Visual rendering check', 'example': 'Square x',
+        'visual': {'kind': 'function_plot', 'title': 'Square',
+                   'params': dict(a=1, b=0, c=0, xMin=-4, xMax=4)}
+    }, 16)
+    require('curriculum' in data and any(
+        part['type'] == 'image' and part.get('mimeType') == 'image/png'
+        and base64.b64decode(part['data'], validate=True).startswith(bytes.fromhex('89504e470d0a1a0a'))
+        for part in content), 'Lesson missing curriculum or PNG')
+    print('generate_lesson passed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--local', action='store_true', help='Check the listener on 127.0.0.1:8090')
     parser.add_argument('--read', action='store_true', help='Verify authorized list_courses without printing private data')
+    parser.add_argument('--human-course', type=uuid.UUID, help='Check all seven reads on an owned course with lessons')
     args = parser.parse_args()
     client = build_opener(NoRedirect())
     origin = 'http://127.0.0.1:8090' if args.local else RESOURCE.removesuffix('/mcp/oauth')
@@ -61,7 +97,7 @@ def main():
             and config.get('token_endpoint') == ISSUER+'/oauth/token', 'Incorrect OAuth discovery')
     print('OAuth challenge, resource metadata and issuer discovery passed.')
     token = os.environ.get('MCP_CHATGPT_TOKEN')
-    require(not args.read or token, 'Set MCP_CHATGPT_TOKEN locally for the read check.')
+    require(not (args.read or args.human_course) or token, 'Set MCP_CHATGPT_TOKEN locally for the read check.')
     if not token:
         print('Authenticated handshake skipped. No MCP_CHATGPT_TOKEN provided.')
         return
@@ -83,6 +119,8 @@ def main():
     require(not status.get('isError') and json.loads(status['content'][0]['text']).get('connected') is True,
             'Account linking failed')
     print('Authenticated handshake and connection_status passed.')
+    if args.human_course:
+        check_human(post, str(args.human_course))
 
 
 if __name__ == '__main__':

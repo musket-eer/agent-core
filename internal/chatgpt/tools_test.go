@@ -59,7 +59,7 @@ func fixture(t *testing.T) *sql.DB {
 	_, err = db.Exec(`begin;
  create table public.ml_courses_staging(id uuid primary key,owner_id uuid,creator_id uuid,title text,description text,lessons int,progress numeric,current_lesson_index int,objectives text[],difficulty_level text,weekly_hours int,fork_level int);
  create table public.ml_units_staging(id uuid primary key,course_id uuid,title text,position int,unit_objective text,unit_assessment text,current_page_index int);
- create table public.ml_tasks_staging(id uuid primary key,user_id uuid,task_title text,status text,task_deadline date,associated_course_id uuid,deleted_at timestamptz,completed boolean,completed_at timestamptz);
+ create table public.ml_tasks_staging(id uuid primary key,user_id uuid,task_title text,status text,task_deadline date,associated_course_id text,deleted_at timestamptz,completed boolean,completed_at timestamptz);
  create table public.ml_learning_reflections_staging(id uuid default gen_random_uuid(),user_id uuid,date date,user_responses jsonb,reflection_entry text,metrics jsonb);
  insert into auth.users values('` + actor + `'),('` + other + `');
  insert into public.ml_courses_staging(id,owner_id,title) select id,id,id::text from auth.users;

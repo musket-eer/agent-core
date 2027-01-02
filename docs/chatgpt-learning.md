@@ -47,3 +47,9 @@ MCP_TEST_IMAGE=mostlearned-mcp:test scripts/test-chatgpt-deployment.sh
 ```
 
 This checks Compose wiring, runs the OAuth and bridge tests on disposable PostgreSQL 17, then starts the image against a TLS endpoint with a temporary certificate. It skips the unrelated Supabase Storage migration. The script uses a minimal local Human School fixture. It cannot verify live Supabase configuration.
+
+## Human School verification
+
+Apply `20270110_chatgpt_task_ids.sql` after the original three ChatGPT migrations. It updates the private read function to compare text and UUID task references safely. Existing grants and data are preserved.
+
+For an authorized test account with read access and an owned course containing lessons, run `python3 scripts/check_chatgpt_mcp.py --human-course COURSE_UUID` with a short-lived OAuth bearer supplied locally as MCP_CHATGPT_TOKEN. Keep credentials out of source control and shell history. The check exercises all seven read tools, including PNG generation. It does not write progress or print private records.

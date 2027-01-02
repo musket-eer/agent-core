@@ -74,9 +74,42 @@ func TestSignedOAuthThroughDatabase(t *testing.T) {
 	}
 	db.Exec("reset role")
 	grant(t, db, "{read}")
-	db.Exec("set local role mostlearned_mcp")
-	if !strings.Contains(post("tools/call", read), actor) {
-		t.Fatal("own course missing")
+	_, err = db.Exec(`
+update public.ml_units_staging set unit_objective='Understand slope',unit_assessment='Calculate slope' where id='` + actor + `';
+update public.ml_courses_staging set progress=42 where id='` + actor + `';
+insert into public.ml_tasks_staging(id,user_id,task_title,associated_course_id) values
+(gen_random_uuid(),'` + actor + `','Legacy task','legacy-course');
+insert into agent_school.evaluation_events(owner_id,school,course_id,revision,kind,result)
+values ('` + actor + `','human','` + actor + `',repeat('a',64),'assessment','{"passed":true,"suite":"hidden","subject":"hidden"}');
+set local role mostlearned_mcp`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(name, args string) string {
+		t.Helper()
+		return post("tools/call", `{"name":"`+name+`","arguments":`+args+`}`)
+	}
+	for _, tc := range []struct{ name, contains string }{
+		{"list_courses", actor}, {"get_learning_progress", "42"}, {"list_tasks", actor},
+		{"list_course_lessons", "Understand slope"}, {"list_assignments", "Calculate slope"}, {"list_evaluations", "passed"},
+	} {
+		args := `{"course_id":"` + actor + `"}`
+		if tc.name == "list_courses" {
+			args = "{}"
+		}
+		reply := call(tc.name, args)
+		if strings.Contains(reply, "isError") || !strings.Contains(reply, tc.contains) || strings.Contains(reply, "hidden") || strings.Contains(reply, "Legacy task") {
+			t.Fatalf("unexpected result for %s", tc.name)
+		}
+	}
+	if !strings.Contains(call("list_tasks", "{}"), "Legacy task") {
+		t.Fatal("unfiltered tasks missing")
+	}
+	if strings.Contains(call("list_courses", `{"offset":20}`), actor) {
+		t.Fatal("pagination repeated first page")
+	}
+	if !strings.Contains(call("generate_lesson", `{"lesson_id":"`+other+`","explanation":"A quadratic","example":"Square x"}`), "isError") {
+		t.Fatal("foreign lesson returned")
 	}
 	result := post("tools/call", `{"name":"generate_lesson","arguments":{"lesson_id":"`+actor+`","explanation":"A quadratic","example":"Square x","visual":{"kind":"function_plot","title":"Square","params":{"a":1,"b":0,"c":0,"xMin":-4,"xMax":4}}}}`)
 	var out struct {

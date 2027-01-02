@@ -60,3 +60,14 @@ func TestDiagnosticRedaction(t *testing.T) {
 		t.Fatal("missing CA diagnostic")
 	}
 }
+
+func TestActionFailureDoesNotMislabelDatabaseErrors(t *testing.T) {
+	for code, expected := range map[pq.ErrorCode]string{
+		"42883": "schema update", "42P01": "schema update", "42501": "denied access", "53300": "busy",
+	} {
+		got := actionFailure(&pq.Error{Code: code, Message: "private detail"}).Error()
+		if !strings.Contains(got, expected) || strings.Contains(got, "private") {
+			t.Fatalf("incorrect diagnostic for %s", code)
+		}
+	}
+}

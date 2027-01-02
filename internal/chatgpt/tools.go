@@ -45,7 +45,7 @@ func database(db *sql.DB, client string) callFunc {
 		err := db.QueryRowContext(ctx, "select mcp_bridge.invoke($1::uuid,$2,$3,$4::jsonb)", actor, client, action, string(args)).Scan(&result)
 		if err != nil {
 			reportFailure(action, err)
-			return nil, errors.New("MostLearned could not reach the learning database. Retry or contact support.")
+			return nil, actionFailure(err)
 		}
 		if len(result) > 2<<20 {
 			reportFailure(action, errTooLarge)

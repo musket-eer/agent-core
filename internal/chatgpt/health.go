@@ -49,7 +49,28 @@ func category(err error) string {
 	}
 	return "database"
 }
+
+func actionFailure(err error) error {
+	switch category(err) {
+	case "schema":
+		return errors.New("This tool needs a database schema update. Ask the MostLearned administrator to check migrations.")
+	case "permissions", "authentication":
+		return errors.New("The learning database denied access to this tool. Contact MostLearned support.")
+	case "network", "certificate", "timeout":
+		return errors.New("MostLearned could not reach the learning database. Retry or contact support.")
+	case "capacity":
+		return errors.New("The learning database is busy. Retry shortly.")
+	default:
+		return errors.New("The learning database could not complete this action. Contact MostLearned support.")
+	}
+}
+
 func reportFailure(action string, err error) {
+	var pg *pq.Error
+	if errors.As(err, &pg) {
+		slog.Error("mcp_database_failure", "operation", action, "category", category(err), "sqlstate", string(pg.Code))
+		return
+	}
 	slog.Error("mcp_database_failure", "operation", action, "category", category(err))
 }
 
