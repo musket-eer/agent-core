@@ -67,8 +67,9 @@ type toolAnnotations struct {
 }
 
 type Illustrated struct {
-	Lesson any
-	PNG    []byte
+	Lesson      any
+	PNG         []byte
+	Experiments any
 }
 
 type textContent struct {
@@ -79,8 +80,10 @@ type textContent struct {
 }
 
 type toolResult struct {
-	Content []textContent `json:"content"`
-	IsError bool          `json:"isError,omitempty"`
+	Structured map[string]any `json:"structuredContent,omitempty"`
+	Meta       map[string]any `json:"_meta,omitempty"`
+	Content    []textContent  `json:"content"`
+	IsError    bool           `json:"isError,omitempty"`
 }
 
 type handler struct {
@@ -90,6 +93,7 @@ type handler struct {
 	descriptions []toolDescription
 	challenge    string
 	oauthOnly    bool
+	viewer       bool
 }
 
 func NewHandler(authenticate Authenticator, tools []Tool, allowedOrigins ...string) http.Handler {
@@ -218,13 +222,19 @@ func (h *handler) dispatch(w http.ResponseWriter, ctx context.Context, learner L
 		if supportedVersion(params.ProtocolVersion) {
 			version = params.ProtocolVersion
 		}
+		capabilities := map[string]any{"tools": map[string]bool{"listChanged": false}}
+		if h.viewer {
+			capabilities["resources"] = map[string]bool{"listChanged": false, "subscribe": false}
+		}
 		writeResult(w, req.ID, map[string]any{
 			"protocolVersion": version,
-			"capabilities":    map[string]any{"tools": map[string]bool{"listChanged": false}},
+			"capabilities":    capabilities,
 			"serverInfo":      map[string]string{"name": "mostlearned", "version": "0.1.0"},
 		})
 	case "ping":
 		writeResult(w, req.ID, map[string]any{})
+	case "resources/list", "resources/read", "resources/templates/list":
+		h.resource(w, req)
 	case "tools/list":
 		visible := make([]toolDescription, 0, len(h.descriptions))
 		for _, d := range h.descriptions {
@@ -271,9 +281,11 @@ func (h *handler) callTool(w http.ResponseWriter, ctx context.Context, learner L
 		return
 	}
 	var picture []byte
+	var experiments any
 	if illustrated, ok := value.(Illustrated); ok {
 		value = illustrated.Lesson
 		picture = illustrated.PNG
+		experiments = illustrated.Experiments
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -284,7 +296,14 @@ func (h *handler) callTool(w http.ResponseWriter, ctx context.Context, learner L
 	if len(picture) > 0 {
 		content = append(content, textContent{Type: "image", MIMEType: "image/png", Data: base64.StdEncoding.EncodeToString(picture)})
 	}
-	writeResult(w, req.ID, toolResult{Content: content})
+	result := toolResult{Content: content}
+	if h.viewer && hasViewer(params.Name) {
+		result.Structured = map[string]any{"view": params.Name, "data": json.RawMessage(data)}
+		if experiments != nil {
+			result.Meta = map[string]any{"experiments": experiments}
+		}
+	}
+	writeResult(w, req.ID, result)
 }
 
 func supportedVersion(version string) bool {

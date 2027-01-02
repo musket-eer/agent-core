@@ -65,3 +65,13 @@ In Settings → ChatGPT access, enable only the permissions needed for the test 
 - Course management requires read, write and manage. `update_course` edits title or description. `create_task` accepts an optional RFC3339 deadline and owned course or project. Linking a project also requires projects access. `complete_lesson` updates the existing course percentage and lesson index in order. The tool records self-reported progress without issuing a credential.
 
 Verify writes on disposable course data only. Show the learner each proposed change and obtain confirmation. Reuse operation_id only on identical retries. Check updated records in the website and revoke permissions to confirm the next access is denied.
+
+## Phase 4 interactive viewer
+
+The OAuth endpoint advertises a content-versioned MCP Apps resource for list_courses, get_learning_progress, list_course_lessons and generate_lesson. Refresh the client tool catalog after deploying the new MCP image. Tool count stays at 26 when Agent School is enabled. No new database grants or migrations are required.
+
+The component receives the current tool result through the host bridge. Search filters the current page only. Playback, zoom, and one-parameter comparisons run locally without network requests or progress writes. Calculations, polynomial plots and projectile trajectories use alternatives computed by the same Go harness. Diagrams and coordinate maps use the harness timeline. Clients without an embedded viewer retain text results and existing PNG previews where available.
+
+From the backend checkout run `node scripts/test-mcp-viewer.cjs` with Playwright installed in the sibling web checkout. Set ML_FRONTEND for another path, ML_BROWSER=chrome for installed Chrome, and optionally ML_SCREENSHOTS to an existing directory. Tests load the actual template and synthetic RPC responses in a sandboxed iframe.
+
+For a live smoke test, use an owned physics lesson and request a projectile example with speed 20, angle 45 and gravity 9.81. Verify the widget opens, the original range is approximately 40.8 m, the apex caption appears during playback, changing speed updates the metrics, and restoring original inputs resets them. Confirm the course list can be filtered and the same lesson remains available with text and image fallback.

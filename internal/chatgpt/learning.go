@@ -23,7 +23,7 @@ func learning() []spec {
 	visual := map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"diagram", "function_plot", "projectile", "calculation", "map"}}, "title": text(120), "params": map[string]any{"type": "object"}}, "required": []string{"kind", "title", "params"}, "additionalProperties": false}
 	return []spec{
 		write("create_course", "Design and save a Human School course with ordered lessons. Show the proposed outline first.", map[string]any{"title": text(150), "description": text(2000), "units": map[string]any{"type": "array", "items": unit, "minItems": 1, "maxItems": 30}}, "title", "description", "units"),
-		{"generate_lesson", "Read an owned lesson and build a tutorial from your explanation and worked example. Supply a visual where useful: function_plot params {a,b,c,xMin,xMax}, projectile {speed,angle,gravity}, diagram {nodes:[{id,label}],edges:[{from,to}]}. Present the returned visual data to the learner.", false, map[string]any{"lesson_id": id(), "explanation": text(4000), "example": text(2000), "visual": visual}, []string{"lesson_id", "explanation", "example"}},
+		{"generate_lesson", "Read an owned lesson and build a tutorial from your explanation and worked example. Supply a visual where useful: function_plot params {a,b,c,xMin,xMax}, projectile {speed,angle,gravity}, diagram {nodes:[{id,label}],edges:[{from,to}]}. For calculation use {operation,a,b} with add, subtract, multiply, divide, power or sqrt. For map use {nodes:[{id,label,lat,lon}],edges:[{from,to}]}. The viewer animates validated plans and offers parameter comparisons.", false, map[string]any{"lesson_id": id(), "explanation": text(4000), "example": text(2000), "visual": visual}, []string{"lesson_id", "explanation", "example"}},
 		write("update_course", "Edit my course title or description. Supply at least one changed field.", map[string]any{"course_id": id(), "title": text(150), "description": text(2000)}, "course_id"),
 		write("create_task", "Create a task, optionally linked to my course or project. Use RFC3339 for deadline.", map[string]any{"title": text(240), "course_id": id(), "project_id": id(), "deadline": map[string]any{"type": "string", "format": "date-time"}}, "title"),
 		write("complete_lesson", "Record my completion in lesson order and sync progress. This does not grant certification.", map[string]any{"lesson_id": id()}, "lesson_id"),
@@ -104,7 +104,10 @@ func tutorial(data json.RawMessage, args map[string]any) (any, error) {
 			if err != nil {
 				return nil, errors.New("Unable to draw lesson preview.")
 			}
-			return mcp.Illustrated{Lesson: lesson, PNG: picture}, nil
+			return mcp.Illustrated{Lesson: lesson, PNG: picture, Experiments: experiments(plan)}, nil
+		}
+		if plan.Kind == "calculation" {
+			return mcp.Illustrated{Lesson: lesson, Experiments: experiments(plan)}, nil
 		}
 	}
 	return lesson, nil

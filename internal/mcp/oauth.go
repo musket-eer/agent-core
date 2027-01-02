@@ -50,6 +50,11 @@ func NewOAuthHandler(authenticate Authenticator, resource, issuer string, tools 
 	for i := range h.descriptions {
 		h.descriptions[i].SecuritySchemes = schemes
 		h.descriptions[i].Meta = map[string]any{"securitySchemes": schemes}
+		if hasViewer(h.descriptions[i].Name) {
+			h.viewer = true
+			h.descriptions[i].Meta["ui"] = map[string]any{"resourceUri": viewerURI}
+			h.descriptions[i].Meta["openai/outputTemplate"] = viewerURI
+		}
 	}
 
 	mux := http.NewServeMux()

@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <title>MostLearned</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: light dark;
+      --bg: #fbfbf8;
+      --ink: #182d2c;
+      --muted: #526766;
+      --line: #d5dfda;
+      --accent: #106f61;
+      --card: #fff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #131e21;
+        --ink: #f2f4ec;
+        --muted: #b4c6c3;
+        --line: #38494c;
+        --accent: #77e0be;
+        --card: #192629;
+      }
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+      overflow-wrap: anywhere;
+    }
+    main {
+      padding: clamp(12px, 3vw, 24px);
+      max-width: 960px;
+      margin: auto;
+    }
+    header,
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      font-weight: 750;
+      text-transform: uppercase;
+    }
+    header:before {
+      content: "";
+      background: var(--accent);
+      width: 14px;
+      height: 14px;
+      border-radius: 50% 50% 50% 0;
+    }
+    h1 {
+      font:
+        600 clamp(22px, 4vw, 31px) / 1.2 Georgia,
+        serif;
+      margin: 10px 0 16px;
+    }
+    p {
+      white-space: pre-wrap;
+      margin: 8px 0;
+    }
+    small {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .grid {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(min(238px, 100%), 1fr));
+      max-height: 415px;
+      overflow: auto;
+    }
+    article,
+    details {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    details {
+      margin-top: 10px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    progress {
+      display: block;
+      width: 100%;
+      height: 9px;
+      accent-color: var(--accent);
+      margin: 14px 0 6px;
+    }
+    button,
+    select {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--ink);
+      padding: 9px 12px;
+      min-height: 40px;
+      max-width: 100%;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover,
+    summary:hover {
+      color: var(--accent);
+    }
+    input {
+      accent-color: var(--accent);
+      min-width: 40px;
+      flex: 1;
+      height: 36px;
+    }
+    :focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    label,
+    main > small {
+      display: block;
+      margin: 10px 0;
+    }
+    input[type="search"] {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      font: inherit;
+      background: var(--card);
+      color: inherit;
+      margin-bottom: 12px;
+    }
+    .stage {
+      background: #102536;
+      color: #f3fbff;
+      border-radius: 16px;
+      overflow: hidden;
+      margin: 16px 0 10px;
+    }
+    .canvas {
+      overflow-x: auto;
+    }
+    svg {
+      display: block;
+      width: 100%;
+
+      font: 17px system-ui;
+    }
+    .canvas.zoom svg {
+      width: 160%;
+      min-width: 720px;
+    }
+    .stage p {
+      padding: 0 16px 12px;
+      color: #c8e4ed;
+      font-size: 14px;
+      min-height: 54px;
+    }
+    .metrics {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .metrics b {
+      display: block;
+      font-size: 18px;
+      color: var(--accent);
+    }
+    select {
+      display: block;
+      width: 100%;
+      margin-top: 4px;
+    }
+  </style>
+  <main id="root">Loading MostLearned…</main>
+  <script>
+    "use strict";
+    const root = document.getElementById("root");
+    let stop = () => {},
+      ready = false;
+    const send = (msg) => parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+    function el(parent, tag, text, cls) {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (cls) node.className = cls;
+      parent.append(node);
+      return node;
+    }
+    function section(title, body) {
+      if (!body) return;
+      const d = el(root, "details");
+      el(d, "summary", title);
+      el(d, "p", body);
+    }
+    function cards(view, items) {
+      const lessons = view === "list_course_lessons";
+      el(
+        root,
+        "h1",
+        lessons
+          ? "Lesson guide"
+          : view === "get_learning_progress"
+            ? "Learning progress"
+            : "My courses",
+      );
+      if (!items.length) {
+        el(root, "p", "No results for this selection.");
+        return;
+      }
+      if (items.length > 1) {
+        const search = el(root, "input");
+        search.type = "search";
+        search.placeholder = lessons
+          ? "Find a lesson on this page"
+          : "Find a course on this page";
+        search.setAttribute("aria-label", search.placeholder);
+        const empty = el(root, "p", "No matches on this page.");
+        empty.hidden = true;
+        search.oninput = () => {
+          const query = search.value.trim().toLocaleLowerCase();
+          Array.from(grid.children).forEach((card, i) => {
+            card.hidden = !String(items[i].title)
+              .toLocaleLowerCase()
+              .includes(query);
+          });
+          empty.hidden = Array.from(grid.children).some((c) => !c.hidden);
+        };
+      }
+      const grid = el(root, "div", null, "grid");
+      for (const item of items) {
+        const c = el(grid, lessons ? "details" : "article");
+        if (lessons) {
+          el(c, "summary", item.title);
+          el(c, "p", item.content || "No objective recorded.");
+          continue;
+        }
+        el(c, "strong", item.title);
+        const value = Math.min(100, Math.max(0, Number(item.progress) || 0));
+        const bar = el(c, "progress");
+        bar.max = 100;
+        bar.value = value;
+        bar.setAttribute("aria-label", item.title + " progress");
+        const where =
+          item.lessons > 0
+            ? " · " +
+              (value === 100
+                ? item.lessons + " lessons"
+                : "Lesson " +
+                  Math.min(item.lessons, (item.current_lesson_index || 0) + 1) +
+                  " of " +
+                  item.lessons)
+            : "";
+        el(c, "small", value + "% complete" + where);
+      }
+    }
+    function svgNode(p, tag, attrs, text) {
+      const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text != null) n.textContent = text;
+      p.append(n);
+      return n;
+    }
+    function player(visual, alternatives) {
+      const stage = el(root, "div", null, "stage"),
+        canvas = el(stage, "div", null, "canvas"),
+        caption = el(stage, "p");
+      const controls = el(root, "div", null, "controls"),
+        play = el(controls, "button", "Replay"),
+        slider = el(controls, "input"),
+        time = el(controls, "small");
+      const zoom = el(controls, "button", "Zoom");
+      zoom.setAttribute("aria-pressed", "false");
+      zoom.onclick = () => {
+        const on = canvas.classList.toggle("zoom");
+        zoom.textContent = on ? "Fit" : "Zoom";
+        zoom.setAttribute("aria-pressed", String(on));
+      };
+      slider.type = "range";
+      slider.min = 0;
+      slider.step = 1;
+      slider.setAttribute("aria-label", "Animation position");
+      const stats = el(root, "div", null, "metrics");
+      let frame = 0;
+      stop = () => {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        play.textContent = "Play";
+      };
+      function load(sample) {
+        stop();
+        stats.replaceChildren();
+        for (const m of sample.metrics || []) {
+          const cell = el(stats, "div");
+          el(cell, "small", m.label);
+          el(cell, "b", Number(m.value.toPrecision(5)) + " " + (m.unit || ""));
+          const original = visual.metrics?.find(
+            (metric) => metric.label === m.label,
+          );
+          if (sample !== visual && original)
+            el(
+              cell,
+              "small",
+              "Original " +
+                Number(original.value.toPrecision(5)) +
+                " " +
+                (m.unit || ""),
+            );
+        }
+        const plan = sample.displayPlan,
+          intro = plan.setup?.durationMs || 0,
+          duration = intro + plan.durationMs;
+        slider.max = duration;
+        let active, render;
+        function build(p) {
+          canvas.replaceChildren();
+          const svg = svgNode(canvas, "svg", {
+            viewBox: "0 0 800 " + p.height,
+            role: "img",
+            "aria-label": p.title,
+          });
+          const arrow = svgNode(svgNode(svg, "defs", {}), "marker", {
+            id: "tip",
+            viewBox: "0 0 10 10",
+            refX: 9,
+            refY: 5,
+            markerWidth: 5,
+            markerHeight: 5,
+            orient: "auto-start-reverse",
+          });
+          svgNode(arrow, "path", { d: "M0 0L10 5L0 10Z", fill: "#fac46d" });
+          const layers = p.steps.map((s, i) => {
+            const color =
+              ["#426172", "#74efd1", "#fac46d", "#bdadff", "#94b8ce"][
+                s.tone || 0
+              ] || "#74efd1";
+            const g = svgNode(svg, "g", {});
+            let path, dot;
+            if (s.path) {
+              path = svgNode(g, "path", {
+                d: s.path,
+                fill: "none",
+                stroke: color,
+                "stroke-width": s.tone ? 3 : 1,
+                pathLength: 1,
+                "stroke-dasharray": "1 1",
+              });
+              if (s.frames?.length)
+                dot = svgNode(g, "circle", {
+                  r: 7,
+                  fill: "#fff",
+                  stroke: color,
+                  "stroke-width": 3,
+                });
+            }
+            if (s.op === "node")
+              svgNode(g, "rect", {
+                x: s.x - s.w / 2,
+                y: s.y - s.h / 2,
+                width: s.w,
+                height: s.h,
+                rx: 10,
+                fill: "#1b384a",
+                stroke: color,
+                "stroke-width": 2,
+              });
+            if (s.op === "point")
+              svgNode(g, "circle", { cx: s.x, cy: s.y, r: 6, fill: color });
+            if (s.text || s.cells) {
+              const row = s.op === "row";
+              const label = svgNode(
+                g,
+                "text",
+                {
+                  x: row ? 400 : s.x + (s.dx || 0),
+                  y: row ? 145 + i * 94 : s.y + (s.dy || 0),
+                  "text-anchor": "middle",
+                  "dominant-baseline": "central",
+                  "font-size": row ? 34 : 16,
+                  fill: row && s.tone ? color : "#f4fcff",
+                },
+                s.text || s.cells.join(" "),
+              );
+              if (s.textWidth && label.getComputedTextLength() > s.textWidth) {
+                label.setAttribute("textLength", s.textWidth);
+                label.setAttribute("lengthAdjust", "spacingAndGlyphs");
+              }
+            }
+            return (t, cue) => {
+              const elapsed = t - s.at,
+                span = s.ms - (s.holdMs || 0);
+              let k = Math.min(
+                1,
+                Math.max(
+                  0,
+                  (elapsed -
+                    Math.min(s.holdMs || 0, Math.max(0, elapsed - span / 2))) /
+                    Math.max(span, 1),
+                ),
+              );
+              g.style.opacity =
+                (cue?.focus?.length && !cue.focus.includes(i) ? 0.36 : 1) *
+                Math.min(1, k * 6);
+              if (s.carry && plan.setup) {
+                const from = plan.setup.steps[s.carry - 1];
+                g.setAttribute(
+                  "transform",
+                  "translate(" +
+                    (from.x - s.x) * (1 - k) +
+                    " " +
+                    (from.y - s.y) * (1 - k) +
+                    ")",
+                );
+                g.style.opacity = 1;
+              }
+              if (dot) {
+                const at = k * (s.frames.length - 1),
+                  a = s.frames[Math.floor(at)],
+                  b = s.frames[Math.ceil(at)],
+                  mix = (j) => a[j] + (b[j] - a[j]) * (at % 1);
+                dot.setAttribute("cx", mix(0));
+                dot.setAttribute("cy", mix(1));
+                k = mix(2);
+              }
+              if (path) {
+                path.setAttribute("stroke-dashoffset", 1 - k);
+                if (s.op === "arrow")
+                  path.setAttribute(
+                    "marker-end",
+                    k === 1 ? "url(#tip)" : "none",
+                  );
+              }
+            };
+          });
+          return (t) => {
+            const cue = p.cues?.find((c) => c.at <= t && t < c.until);
+            caption.textContent = cue?.caption || p.title;
+            layers.forEach((draw) => draw(t, cue));
+          };
+        }
+        function draw(t) {
+          const p = t < intro ? plan.setup : plan;
+          if (active !== p) {
+            active = p;
+            render = build(p);
+          }
+          render(Math.min(p.durationMs - 1, p === plan ? t - intro : t));
+          slider.value = t;
+          time.textContent = (t / 1000).toFixed(1) + " s";
+        }
+        slider.oninput = () => {
+          stop();
+          draw(+slider.value);
+        };
+        play.onclick = () => {
+          if (frame) {
+            stop();
+            return;
+          }
+          const start =
+            performance.now() - (+slider.value >= duration ? 0 : +slider.value);
+          play.textContent = "Pause";
+          function tick(now) {
+            const t = Math.min(duration, Math.max(0, now - start));
+            draw(t);
+            if (t < duration) frame = requestAnimationFrame(tick);
+            else {
+              stop();
+              play.textContent = "Replay";
+            }
+          }
+          frame = requestAnimationFrame(tick);
+        };
+        draw(duration);
+        play.textContent = "Replay";
+      }
+      load(visual);
+      if (visual.note) el(root, "p", visual.note);
+      if (visual.kind === "projectile" || visual.kind === "function_plot")
+        el(
+          root,
+          "small",
+          "Axes adjust to fit each result. Compare the scale as you change inputs.",
+        );
+      if (alternatives?.length) {
+        el(
+          root,
+          "small",
+          "Original inputs · " +
+            visual.controls
+              .map((c) => c.key + " = " + visual.request.params[c.key])
+              .join(", "),
+        );
+        const label = el(root, "label", "Explore one change at a time"),
+          select = el(label, "select");
+        el(select, "option", "Original inputs");
+        for (const a of alternatives)
+          el(select, "option", a.label + " = " + a.value);
+        select.onchange = () =>
+          load(
+            select.selectedIndex
+              ? alternatives[select.selectedIndex - 1]
+              : visual,
+          );
+      }
+    }
+    function display(result) {
+      const model = result?.structuredContent;
+      if (result?.isError) {
+        stop();
+        root.replaceChildren();
+        el(
+          root,
+          "p",
+          "This view is unavailable. Check the tool response and try again.",
+        );
+        return;
+      }
+      if (!model?.data) return;
+      stop();
+      root.replaceChildren();
+      el(root, "header", "MostLearned · Human School");
+      const { view, data } = model;
+      if (Array.isArray(data.items)) {
+        cards(view, data.items);
+        return;
+      }
+      if (!data.curriculum) return;
+      el(root, "h1", data.curriculum.title);
+      el(root, "small", data.curriculum.objective);
+      if (data.visual?.displayPlan)
+        player(data.visual, result._meta?.experiments);
+      el(root, "p", data.explanation);
+      section("Worked example", data.worked_example);
+      section("Try it yourself", data.curriculum.practice);
+    }
+    window.addEventListener("message", (e) => {
+      if (e.source !== parent || e.data?.jsonrpc !== "2.0") return;
+      const m = e.data;
+      if (m.id === 1 && m.result && !ready) {
+        ready = true;
+        send({ method: "ui/notifications/initialized", params: {} });
+        reportSize();
+      }
+      if (m.method === "ui/notifications/tool-result") display(m.params);
+      if (m.method === "ui/resource-teardown") {
+        stop();
+        send({ id: m.id, result: {} });
+      }
+    });
+    function reportSize() {
+      if (ready)
+        send({
+          method: "ui/notifications/size-changed",
+          params: { height: Math.ceil(root.getBoundingClientRect().height) },
+        });
+    }
+    new ResizeObserver(reportSize).observe(root);
+    send({
+      id: 1,
+      method: "ui/initialize",
+      params: {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "MostLearned", version: "1.0.0" },
+        appCapabilities: {},
+      },
+    });
+    if (window.openai?.toolOutput)
+      display({
+        structuredContent: window.openai.toolOutput,
+        _meta: window.openai.toolResponseMetadata,
+      });
+  </script>
+</html>
