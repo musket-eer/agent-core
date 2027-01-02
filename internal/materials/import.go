@@ -233,3 +233,8 @@ func Import(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewEncoder(w).Encode(map[string]string{"text": text})
 }
+
+// ReadPublicPage shares the isolated public HTTPS importer with the OAuth service.
+func ReadPublicPage(ctx context.Context, link string) (string, error) {
+	return website(ctx, link)
+}

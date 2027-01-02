@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"agent-core/internal/agentschool"
+	"agent-core/internal/materials"
 	"agent-core/internal/mcp"
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
@@ -82,6 +84,7 @@ func catalogue(call callFunc) []mcp.Tool {
 		{"list_assignments", "Read my lesson assessment prompts for a course.", false, page("course_id"), []string{"course_id"}},
 		{"list_evaluations", "Read my Human School quality and assessment summaries by course.", false, page("course_id"), []string{"course_id"}},
 	}
+	specs = append(specs, sourceTools()...)
 	specs = append(specs, learning()...)
 	specs = append(specs, agentTools()...)
 	var tools []mcp.Tool
@@ -118,7 +121,16 @@ func catalogue(call callFunc) []mcp.Tool {
 				if s.name == "generate_lesson" {
 					payload, _ = json.Marshal(map[string]any{"lesson_id": args["lesson_id"]})
 				}
-				result, err := call(ctx, l.ID, s.name, payload)
+				if args["school"] == "agent" && !agentschool.Enabled() {
+					return nil, errors.New("Agent School is disabled.")
+				}
+				var result json.RawMessage
+				var err error
+				if s.name == "attach_learning_source" {
+					result, err = attachSource(ctx, call, l.ID, args, payload, materials.ReadPublicPage)
+				} else {
+					result, err = call(ctx, l.ID, s.name, payload)
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -134,6 +146,10 @@ func catalogue(call callFunc) []mcp.Tool {
 						return tutorial(result, args)
 					}
 					return result, nil
+				case "invalid_evidence":
+					return nil, errors.New("Check each quote against its source, the source type and the unit limits. Nothing was saved.")
+				case "instructor_required":
+					return nil, errors.New("Open Agent School on MostLearned to initialize your instructor workspace.")
 				case "out_of_order":
 					return nil, errors.New("Complete earlier lessons first.")
 				case "revoked", "invalid_state":

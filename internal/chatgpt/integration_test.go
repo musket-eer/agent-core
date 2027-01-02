@@ -39,7 +39,7 @@ func TestSignedOAuthThroughDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := catalogue(database(db, client))
-	if len(HumanOnly(tools)) != 18 {
+	if len(HumanOnly(tools)) != 24 {
 		t.Fatal("unexpected human catalog")
 	}
 	h, err := mcp.NewOAuthHandler(auth, resource, issuer, tools)
@@ -62,7 +62,7 @@ func TestSignedOAuthThroughDatabase(t *testing.T) {
 		t.Fatal("initialize")
 	}
 	list := post("tools/list", "{}")
-	if strings.Count(list, `"readOnlyHint"`) != 26 || strings.Count(list, `"securitySchemes"`) != 52 {
+	if strings.Count(list, `"readOnlyHint"`) != 32 || strings.Count(list, `"securitySchemes"`) != 64 {
 		t.Fatal("catalog annotations")
 	}
 	const read = `{"name":"list_courses","arguments":{}}`

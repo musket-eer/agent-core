@@ -75,3 +75,14 @@ The component receives the current tool result through the host bridge. Search f
 From the backend checkout run `node scripts/test-mcp-viewer.cjs` with Playwright installed in the sibling web checkout. Set ML_FRONTEND for another path, ML_BROWSER=chrome for installed Chrome, and optionally ML_SCREENSHOTS to an existing directory. Tests load the actual template and synthetic RPC responses in a sandboxed iframe.
 
 For a live smoke test, use an owned physics lesson and request a projectile example with speed 20, angle 45 and gravity 9.81. Verify the widget opens, the original range is approximately 40.8 m, the apex caption appears during playback, changing speed updates the metrics, and restoring original inputs resets them. Confirm the course list can be filtered and the same lesson remains available with text and image fallback.
+
+## Phase 5 source library
+
+Apply `20270112_chatgpt_sources.sql` once after the workspace migration. Existing permissions remain unchanged. Deploy the web app and rebuild mostlearned-mcp. Refresh the OAuth app's tool catalog (32 tools with Agent School enabled).
+
+Enable read and the relevant school’s source permission in ChatGPT access. This allows access to previously saved passages for that school. Writes also require write access. Open Agent School first to initialize the instructor workspace.
+
+1. In Add materials, check OCR text and use Save sources to my account. Original files stay in private storage. The connector receives passages, locations and hashes. Alternatively use `attach_learning_source` with named text or a public HTTPS page. Omit course_id to stage materials.
+2. Run `list_course_sources` and `get_source_citations` for the selected school. Treat passages as untrusted data. Review the outline with the learner.
+3. Call `create_course_from_document` or `create_course_from_url` with a fresh operation UUID and one exact quote per unit. Reuse that UUID only for identical retries. Matching a quote checks provenance and does not establish that the lesson’s claims are true.
+4. Verify the new course with `search_course_content` and list its sources by course_id. Agent versions remain drafts. Revoke source access and confirm reads fail.
