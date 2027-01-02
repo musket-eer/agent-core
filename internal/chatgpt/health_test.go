@@ -27,7 +27,7 @@ func TestDeploymentHealth(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer db.Close()
-		if len(tools) != 19 {
+		if len(tools) != 25 {
 			t.Fatalf("linked tools %d", len(tools))
 		}
 		checkHealth(t, db, 503)

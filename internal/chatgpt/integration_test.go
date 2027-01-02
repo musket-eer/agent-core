@@ -39,7 +39,7 @@ func TestSignedOAuthThroughDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := catalogue(database(db, client))
-	if len(HumanOnly(tools)) != 12 {
+	if len(HumanOnly(tools)) != 18 {
 		t.Fatal("unexpected human catalog")
 	}
 	h, err := mcp.NewOAuthHandler(auth, resource, issuer, tools)
@@ -62,7 +62,7 @@ func TestSignedOAuthThroughDatabase(t *testing.T) {
 		t.Fatal("initialize")
 	}
 	list := post("tools/list", "{}")
-	if strings.Count(list, `"readOnlyHint"`) != 20 || strings.Count(list, `"securitySchemes"`) != 40 {
+	if strings.Count(list, `"readOnlyHint"`) != 26 || strings.Count(list, `"securitySchemes"`) != 52 {
 		t.Fatal("catalog annotations")
 	}
 	const read = `{"name":"list_courses","arguments":{}}`
@@ -124,6 +124,33 @@ set local role mostlearned_mcp`)
 	}
 	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"list_projects", "list_reflections"} {
+		if !strings.Contains(call(name, "{}"), "isError") {
+			t.Fatal("unapproved read", name)
+		}
+	}
+	if _, err = db.Exec(`reset role;
+ insert into public.ml_projects_staging(id,user_id,title) select id,id,id::text from auth.users;
+ insert into public.ml_project_milestones(project_id,title) select id,id::text from auth.users;
+ insert into public.ml_learning_reflections_staging(user_id,date,reflection_entry) select id,current_date,id::text from auth.users;`); err != nil {
+		t.Fatal(err)
+	}
+	grant(t, db, "{read,write,projects,reflections,manage}")
+	if _, err = db.Exec("set local role mostlearned_mcp"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, args, want string }{
+		{"list_projects", "{}", actor},
+		{"list_project_milestones", `{"project_id":"` + actor + `"}`, actor},
+		{"list_reflections", "{}", actor},
+		{"create_task", `{"title":"Review","project_id":"` + actor + `","operation_id":"` + actor + `"}`, "task_id"},
+		{"update_course", `{"course_id":"` + actor + `","title":"Updated","operation_id":"10000000-0000-4000-8000-000000000001"}`, "updated"},
+		{"complete_lesson", `{"lesson_id":"` + actor + `","operation_id":"20000000-0000-4000-8000-000000000001"}`, "progress"},
+	} {
+		if reply := call(tc.name, tc.args); strings.Contains(reply, "isError") || !strings.Contains(reply, tc.want) {
+			t.Fatalf("unexpected OAuth reply for %s", tc.name)
+		}
 	}
 	db.Exec("reset role")
 	grant(t, db, "{}")

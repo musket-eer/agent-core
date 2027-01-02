@@ -21,7 +21,7 @@ for i in {1..30}; do
   if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
   sleep 1
 done
-cat "$backend/local/agent_school_bootstrap.sql" "$backend"/migrations/20261231*sql "$backend"/migrations/2027010{1,2,3,4,6,7,8,9}_*.sql "$backend"/migrations/20270110_chatgpt_task_ids.sql |
+cat "$backend/local/agent_school_bootstrap.sql" "$backend"/migrations/20261231*sql "$backend"/migrations/2027010{1,2,3,4,6,7,8,9}_*.sql "$backend"/migrations/20270110_chatgpt_task_ids.sql "$backend"/migrations/20270111_chatgpt_workspace.sql |
   docker exec -i "$pg" psql -q -U postgres -v ON_ERROR_STOP=1
 port=$(docker port "$pg" 5432/tcp | cut -d: -f2)
 export MCP_TEST_DSN="postgres://postgres:$password@127.0.0.1:$port/postgres?sslmode=disable"

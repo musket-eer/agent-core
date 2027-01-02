@@ -35,7 +35,7 @@ After replacing the certificate, recreate the MCP container to refresh its file 
 
 ## Verification
 
-Use a disposable Postgres database with local/agent_school_bootstrap.sql, Agent School migrations through 20270104, evaluations 20270106 and the three connector migrations. Storage 20270105 is independent. Set MCP_TEST_DSN to this disposable database only. The integration fixtures create temporary test data and application tables inside rolled-back transactions and assume no Human School tables already exist. Run `go test -count=1 ./...` in agent-core. Without MCP_TEST_DSN database tests skip. Run the frontend unit suite and production build separately.
+Use a disposable Postgres database with local/agent_school_bootstrap.sql, Agent School migrations through 20270104, evaluations 20270106 and connector migrations 20270107 through 20270111. Storage 20270105 is independent. Set MCP_TEST_DSN to this disposable database only. The integration fixtures create temporary test data and application tables inside rolled-back transactions and assume no Human School tables already exist. Run `go test -count=1 ./...` in agent-core. Without MCP_TEST_DSN database tests skip. Run the frontend unit suite and production build separately.
 
 ## Deployment regression checks
 
@@ -53,3 +53,15 @@ This checks Compose wiring, runs the OAuth and bridge tests on disposable Postgr
 Apply `20270110_chatgpt_task_ids.sql` after the original three ChatGPT migrations. It updates the private read function to compare text and UUID task references safely. Existing grants and data are preserved.
 
 For an authorized test account with read access and an owned course containing lessons, run `python3 scripts/check_chatgpt_mcp.py --human-course COURSE_UUID` with a short-lived OAuth bearer supplied locally as MCP_CHATGPT_TOKEN. Keep credentials out of source control and shell history. The check exercises all seven read tools, including PNG generation. It does not write progress or print private records.
+
+## Phase 3 rollout
+
+Apply `20270111_chatgpt_workspace.sql` after 20270110 or the combined Phase 2 repair. It replaces three functions without granting any new capabilities to existing accounts. No OAuth app change is needed. After updating the MCP image, refresh the ChatGPT tool catalog. With Agent School enabled, expect 26 tools on `/mcp/oauth`.
+
+In Settings → ChatGPT access, enable only the permissions needed for the test account.
+
+- Project reads require read and projects. Check `list_projects`, then pass an owned project_id to `list_project_milestones` and `list_tasks`. Checklists expose only title and completion state.
+- Journal reads require read and reflections. `list_reflections` returns the date, entry and ID, newest first. It omits raw questionnaire responses and metrics. Saving a new entry still uses `record_reflection` with write access.
+- Course management requires read, write and manage. `update_course` edits title or description. `create_task` accepts an optional RFC3339 deadline and owned course or project. Linking a project also requires projects access. `complete_lesson` updates the existing course percentage and lesson index in order. The tool records self-reported progress without issuing a credential.
+
+Verify writes on disposable course data only. Show the learner each proposed change and obtain confirmation. Reuse operation_id only on identical retries. Check updated records in the website and revoke permissions to confirm the next access is denied.

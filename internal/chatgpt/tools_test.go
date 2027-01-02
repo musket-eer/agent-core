@@ -59,8 +59,10 @@ func fixture(t *testing.T) *sql.DB {
 	_, err = db.Exec(`begin;
  create table public.ml_courses_staging(id uuid primary key,owner_id uuid,creator_id uuid,title text,description text,lessons int,progress numeric,current_lesson_index int,objectives text[],difficulty_level text,weekly_hours int,fork_level int);
  create table public.ml_units_staging(id uuid primary key,course_id uuid,title text,position int,unit_objective text,unit_assessment text,current_page_index int);
- create table public.ml_tasks_staging(id uuid primary key,user_id uuid,task_title text,status text,task_deadline date,associated_course_id text,deleted_at timestamptz,completed boolean,completed_at timestamptz);
+ create table public.ml_tasks_staging(id uuid primary key,user_id uuid,task_title text,status text,task_deadline date,associated_course_id text,associated_project_id text,deleted_at timestamptz,completed boolean,completed_at timestamptz);
  create table public.ml_learning_reflections_staging(id uuid default gen_random_uuid(),user_id uuid,date date,user_responses jsonb,reflection_entry text,metrics jsonb);
+ create table public.ml_projects_staging(id uuid primary key,user_id uuid,course_id uuid,title text,description text,status text,progress_percentage int,created_at timestamptz default now());
+ create table public.ml_project_milestones(id uuid default gen_random_uuid(),project_id uuid,title text,description text,status text,order_index int,due_date date,tasks jsonb);
  insert into auth.users values('` + actor + `'),('` + other + `');
  insert into public.ml_courses_staging(id,owner_id,title) select id,id,id::text from auth.users;
  insert into public.ml_tasks_staging(id,user_id,task_title,associated_course_id) select id,id,id::text,id from auth.users;
@@ -194,4 +196,65 @@ func TestAgentPermissions(t *testing.T) {
 	db.Exec("update agent_school.agents set revoked_at=now()")
 	run(t, db, "discover_courses", "{}", "forbidden")
 	run(t, db, "list_agent_assignments", "{}", "forbidden")
+}
+
+func TestWorkspacePermissions(t *testing.T) {
+	db := fixture(t)
+	_, err := db.Exec(`
+ insert into public.ml_projects_staging(id,user_id,course_id,title) select id,id,id,id::text from auth.users;
+ insert into public.ml_project_milestones(project_id,title,tasks) select id,id::text,'[{"title":"Checklist","completed":false,"secret":"hidden"}]'::jsonb from auth.users;
+ insert into public.ml_learning_reflections_staging(user_id,date,reflection_entry,user_responses) select id,current_date,id::text,'{"private":true}'::jsonb from auth.users;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant(t, db, "{read,write}")
+	for _, name := range []string{"list_projects", "list_reflections", "list_project_milestones"} {
+		run(t, db, name, "{}", "forbidden")
+	}
+	grant(t, db, "{read,projects}")
+	run(t, db, "list_projects", `{"course_id":"`+actor+`"}`, actor)
+	run(t, db, "list_reflections", "{}", "forbidden")
+	if strings.Contains(run(t, db, "list_project_milestones", `{"project_id":"`+actor+`"}`, "Checklist"), "hidden") {
+		t.Fatal("unexpected checklist field")
+	}
+	for _, name := range []string{"list_projects", "list_project_milestones", "list_tasks"} {
+		run(t, db, name, `{"project_id":"`+other+`"}`, "not_found")
+	}
+	grant(t, db, "{read,reflections}")
+	if strings.Contains(run(t, db, "list_reflections", "{}", actor), "private") {
+		t.Fatal("unexpected raw responses")
+	}
+	run(t, db, "list_projects", "{}", "forbidden")
+	grant(t, db, "{}")
+	run(t, db, "list_reflections", "{}", "forbidden")
+}
+
+func TestWorkspaceWrites(t *testing.T) {
+	db := fixture(t)
+	grant(t, db, "{read,write}")
+	task := `{"operation_id":"` + actor + `","title":"Schedule lab","course_id":"` + actor + `","project_id":"` + actor + `","deadline":"2027-08-01T10:00:00Z"}`
+	run(t, db, "create_task", task, "forbidden")
+	grant(t, db, "{read,write,manage,projects}")
+	const last = "10000000-0000-4000-8000-000000000005"
+	if _, err := db.Exec(`insert into public.ml_projects_staging(id,user_id,course_id) select id,id,id from auth.users;
+ update public.ml_units_staging set position=0;
+ insert into public.ml_units_staging(id,course_id,position) values('` + last + `','` + actor + `',1);`); err != nil {
+		t.Fatal(err)
+	}
+	run(t, db, "create_task", strings.Replace(task, `"project_id":"`+actor, `"project_id":"`+other, 1), "not_found")
+	first := run(t, db, "create_task", task, "task_id")
+	if first != run(t, db, "create_task", task, "task_id") {
+		t.Fatal("duplicate task")
+	}
+	run(t, db, "list_tasks", `{"project_id":"`+actor+`"}`, "Schedule lab")
+	edit := `{"operation_id":"` + other + `","course_id":"` + actor + `","title":"Changed"}`
+	run(t, db, "update_course", strings.Replace(edit, actor, other, 1), "not_found")
+	run(t, db, "update_course", edit, "updated")
+	run(t, db, "list_courses", "{}", "Changed")
+	finish := `{"operation_id":"` + last + `","lesson_id":"` + last + `"}`
+	run(t, db, "complete_lesson", finish, "out_of_order")
+	run(t, db, "complete_lesson", strings.ReplaceAll(finish, last, "20000000-0000-4000-8000-000000000005"), "not_found")
+	run(t, db, "complete_lesson", `{"operation_id":"30000000-0000-4000-8000-000000000005","lesson_id":"`+actor+`"}`, "50")
+	run(t, db, "complete_lesson", finish, "100")
+	run(t, db, "get_learning_progress", "{}", "100")
 }
